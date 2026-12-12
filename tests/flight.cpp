@@ -9,6 +9,22 @@ int main(){
     assert((end.up-start.up).length()<1e-12);
     assert(std::abs(end.lens-start.lens)<1e-12);
 
+    Camera cloudEnd=flight(1,1.),diskStart=flight(2,0.);
+    assert(overlapAfter(1)==0.);
+    assert((cloudEnd.pos-diskStart.pos).length()<1e-9);
+    assert((cloudEnd.front-diskStart.front).length()<1e-10);
+    assert((cloudEnd.up-diskStart.up).length()<1e-10);
+    assert(std::abs(cloudEnd.lens-diskStart.lens)<1e-12);
+    assert((diskPosition(nucleus)).length()<1e-12);
+    assert((cloudPosition(diskPosition(host))-host).length()<1e-12);
+    Camera last=cloudFlight(crossingSeconds);
+    for(int i=1;i<=1800;++i){
+        Camera c=cloudFlight(crossingSeconds+i/60.);
+        assert(c.front.dot(last.front)>.9999);
+        assert((c.pos-last.pos).length()<.012*std::max(1.,last.pos.length()));
+        last=c;
+    }
+
     double previous=0.;
     for(int i=0;i<=1200;++i){
         Camera c=stellarFlight(encounterSeconds+i/60.);
@@ -37,6 +53,16 @@ int main(){
             moveCloudCamera(c,drift,c.front*(-1.),5.,dt);
         }
         assert((host-c.pos).length()>1.);
+        // Return from the outside of the disk using the host lock.
+        c=diskStart;
+        drift={};
+        for(double t=0.;t<5.;t+=dt)c.focus(host,dt);
+        for(double t=0.;t<45.;t+=dt){
+            c.focus(host,dt);
+            moveCloudCamera(c,drift,c.front,5.,dt);
+            assert((c.pos-host).length()>stellarRadius);
+        }
+        assert((c.pos-host).length()<stellarRadius*1.016);
     }
     std::cout<<"Flight checks passed.\n";
 }

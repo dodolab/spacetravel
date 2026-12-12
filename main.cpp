@@ -129,13 +129,14 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
             cam=flight(id,phase);
         }else if(manual){
             POINT pt{w/2,h/2},cursor;ClientToScreen(hwnd,&pt);GetCursorPos(&cursor);
-            if(key('F'))cam.focus(focusTarget(id),dt);
+            if(id<3 && key('H'))cam.focus(host,dt);
+            else if(key('F'))cam.focus(focusTarget(id),dt);
             else cam.turn((cursor.x-pt.x)*.0015,(pt.y-cursor.y)*.0015);
             SetCursorPos(pt.x,pt.y);
             velocity=std::clamp(velocity*pow(1.35,wheel),.005,100.);
             V request=cam.front*(key('W')-key('S'))+cam.right*(key('D')-key('A'))+cam.up*(key('E')-key('C'));
             double throttle=velocity*(key(VK_SHIFT)?5:1);
-            if(id<2)moveCloudCamera(cam,drift,request,throttle,dt);
+            if(id<3)moveCloudCamera(cam,drift,request,throttle,dt);
             else{
                 drift=drift+(request.unit()*(speed[id]*throttle)-drift)*(1-exp(-6*dt));
                 cam.pos=cam.pos+drift*dt;

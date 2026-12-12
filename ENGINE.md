@@ -4,7 +4,7 @@
 
 The prototype uses C++20, Win32/WGL and GLSL 4.50. This kept the application native on the target machine with no dependency installer, and made the same shader paths available to fullscreen playback, PNG capture and benchmarking. A compute pass builds the reusable random field; fragment shaders solve the actual optical paths. A graphics pipeline also allows hardware rasterization of the resolved stellar population with additive blending. No reference photographs, downloaded shaders, skyboxes or pre-rendered videos are used as assets.
 
-`flight.h` evaluates smooth camera curves in double precision. The star and nebula share cloud coordinates; the other environments use galaxy disk scales, Schwarzschild radii and planetary coordinates. The galaxy uses an exponential approach, decreasing elevation and a bank into its disk. The hole is viewed along a changing inclination and azimuth, above the disk. The four transitions between unrelated coordinate frames render both camera paths and interpolate their radiances over 3.6 seconds. Free flight uses damped translation and local look axes. Holding F rotates the entire basis toward the subject with a bounded angular speed.
+`flight.h` evaluates smooth camera curves in double precision. The star, nebula and galaxy share cloud coordinates; the other environments use Schwarzschild radii and planetary coordinates. The galaxy uses an exponential approach, decreasing elevation and a bank into its disk. The hole is viewed along a changing inclination and azimuth, above the disk. Three transitions between unrelated coordinate frames render both camera paths and interpolate their radiances over 3.6 seconds. Free flight uses damped translation and local look axes. Holding F rotates the entire basis toward the subject with a bounded angular speed.
 
 ## Continuous stellar departure
 
@@ -16,11 +16,25 @@ The host occupies one ten-millionth of a cloud unit in radius. `renderer.h` subt
 
 The first pullback lost the disk below the frame. Making pitch follow the apparent radius corrected the framing. `tests/flight.cpp` checks the path at 60 Hz, matches the two endpoint poses and simulates an approach and retreat with focus at four time steps. `verify.ps1` checks four intermediate images and identical endpoint PNG hashes. A 480-frame accelerated windowed run exercised playback across the boundary.
 
+## From the nebula to the spiral arm
+
+![Inside the cloud, looking back from the arm, and outside the disk](stills/ascent-preview.jpg)
+
+The nebula sits at `(0.247, 0.008, 0.601)` in disk coordinates. One disk unit spans 2,500 cloud units. These are art-directed ratios, not distances from a catalog. All three legs store positions in cloud units; only the disk shader needs `anchor + position / 2500`. Changing morphology preserves that anchor, even when the new galaxy has no arms.
+
+The camera crosses the cloud for 48 seconds, then follows a 30-second exponential arc above the disk. Position, basis and field of view match at both joins. Local detail remains in world space. The distant disk and its stars become visible gradually over a radial range of 4.95–18.95 cloud units; inside this radius the renderer avoids the galaxy pass. This is distance-dependent detail and exposure, not a dissolve between camera views.
+
+The disk and cloud are integrated separately because a disk-sized integration step can skip the entire cloud. The disk march records the foreground radiance and transmission at the middle of the cloud interval. Cloud emission is attenuated by that foreground. Cloud opacity only affects the part of the galaxy behind it. The approximation treats the cloud as a thin layer relative to the disk; it does not resolve arbitrary interleaving of the two media. Each star samples both volumes' transmittance at its own depth.
+
+The first exterior test exposed the spherical traversal boundary as a black ball. Tapering the gas with a warped envelope and concentrating dust around the walls removed that silhouette. A tighter camera test also caught excessive travel near the cloud center; the revised arc clears the center at a greater distance. The CPU checks cover 1,800 successive steps, including a return to the photosphere from the galaxy with H lock. GPU checks compare both endpoint PNGs and verify that changing morphology changes the view during ascent.
+
+## Render pipeline
+
 `renderer.h` loads the GL entry points and composes the scene shader from `common.glsl`, `sky.glsl`, `solar.glsl`, `volume.glsl`, `lens.glsl` and `scene.frag`. The pipeline is:
 
 1. `noise.comp` hashes a seed and 128³ cell coordinates into four RGBA8 channels. Filtered lattice lookups use smooth interpolation. Rotations, non-integer frequency ratios, displacement and varying octave counts reduce recognizable axes and repetition.
-2. One fullscreen triangle emits linear RGBA16F radiance and a second RGBA16F attachment containing transmittance at four depths, or the solid-object distance for the planetary shot. Analytic bounds limit work. Shaders terminate at negligible transmission or capture.
-3. `stars.vert` regenerates the same 3D positions from vertex IDs and the seed. For visible points it computes the ray's volume interval, interpolates the four extinction checkpoints plus unit entry transmission and attenuates flux with distance. `stars.frag` approximates a narrow point spread with weak wings. The path texture is detached from the active framebuffer before sampling. Angular stars at infinity are evaluated separately, including on the outgoing rays of the black-hole solver.
+2. One fullscreen triangle emits linear RGBA16F radiance plus two RGBA16F attachments for the cloud and disk transmittance at four depths each. The planetary shot reuses the local attachment for solid-object distance. Analytic bounds limit work. Shaders terminate at negligible transmission or capture.
+3. `stars.vert` regenerates the same 3D positions from vertex IDs and the seed. For visible points it computes each ray interval, interpolates the four extinction checkpoints plus unit entry transmission and attenuates flux with distance. `stars.frag` approximates a narrow point spread with weak wings. Both path textures are detached from the active framebuffer before sampling. Angular stars at infinity are evaluated separately, including on the outgoing rays of the black-hole solver.
 4. `sum.frag` combines jittered samples and transition weights in an RGBA32F buffer. The static paused camera reuses it for progressive convergence. No moving-frame history is reused; this avoids ghosting but leaves fine detail susceptible to shimmer. `post.frag` samples several mip levels for optical spread, applies exposure, a filmic curve, sRGB encoding and sub-code-value dithering. The PNG encoder reads from an offscreen 8-bit target. The internal HDR signal is **not** an HDR10 display output.
 
 ## Light transport and structure
@@ -47,6 +61,10 @@ The `validation/` directory retains intermediate frames, not golden images. Each
 Final stills use 24 spatial/ray samples at 1920×1080. They are cleaner than live frames, especially where thin structures approach a pixel in size. The revised code also completed a 120-frame windowed playback test starting at nebula phase 0.91, rate 5, and the GPU checks in `verify.ps1`. These checks do not certify physical accuracy or test every interactive control.
 
 ## Performance
+
+The connected galaxy build was tested at 1080p High (`--bench 100`), with another Voyage instance open. Mean / p95 frame times were **18.19 / 39.81 ms** for the star, **32.86 / 42.07 ms** for the extended cloud leg, **34.55 / 45.12 ms** for the disk, **12.35 / 27.36 ms** for the hole and **6.34 / 14.07 ms** for drift. These are not isolated results. Repeat with the other instance closed before drawing performance conclusions from the older runs.
+
+### Previous star-to-cloud build
 
 With the continuous departure, a new High run at 1080p on the same GPU measured **6.40 / 12.90 ms** mean / p95 for the 60-second star leg (including the cloud reveal), **12.57 / 14.09 ms** for the nebula, **15.93 / 21.32 ms** for the galaxy, **3.23 / 4.14 ms** for the hole and **1.69 / 2.29 ms** for drift. The first leg now includes volumetric rendering, so its mean is not directly comparable with the original 40-second orbit.
 

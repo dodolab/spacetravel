@@ -22,12 +22,23 @@ To fly back:
 
 **Space** freezes simulation time, not the manual camera. This makes it possible to inspect a particular prominence from several angles. **[** and **]** change the speed of the simulation; the wheel changes manual thrust instead. There is no HUD, so restarting the executable is the simplest way to restore all defaults.
 
+## From a cloud to the galaxy and back
+
+```powershell
+.\Voyage.exe --scene 2 --phase 0.60
+```
+
+Watch the bright cavity shrink into a knot against the spiral arm. The last 30 seconds of this leg climb above the disk. Leg 3 starts at the same position and turns into an approach. To make the return yourself, press **3**, then **M**. Hold **H** for a few seconds before pressing **Shift+W**. Keep all three keys held through the descent. The star is too small to pick out initially, but the camera can track its position. Release Shift as the photosphere fills the frame. In leg 3, **F** tracks the galaxy's nucleus instead; **H** always targets the star on the first three legs.
+
+Leg 2 now takes 78 seconds. To reproduce a frame from the first 43 seconds of the former 48-second path, multiply the old phase by `48/78`. The cloud lighting and outer density have changed, so matching the pose does not guarantee identical pixels.
+
 ## Find a composition
 
 Shot numbers start at 1; `--phase` is a fraction of **that leg**, not of the entire loop. A still capture does not include the next leg's dissolve. To reproduce a view, record the scene, phase, seed, morphology, stellar preset, exposure, dimensions, quality and sample count. Record the Git revision as well: a change to a trajectory can change what the same phase means.
 
 - **Granulation:** scene 1, phase `0.51`. Try `--stellar 1` for a cooler star. Inspect detail along the limb, where the camera sees the surface obliquely.
-- **Dust silhouettes:** scene 2, phase `0.42`. Compare a fixed view with `--ev -0.75` and `--ev 0.5`. Changing exposure does not move the gas.
+- **Dust silhouettes:** scene 2, phase `0.26`. Compare a fixed view with `--ev -0.75` and `--ev 0.5`. Changing exposure does not move the gas.
+- **Outside the nebula:** scene 2, phase `0.75`. Try `0.88` to see the surrounding arm and the galactic bulge.
 - **Spiral and dust lanes:** scene 3, phase `0.31`. Press **G** to compare shapes from the same viewpoint. At `0.86` the camera is near the disk.
 - **Lensed disk:** scene 4, phase `0.57`. Pause, enter manual mode and hold **F+E** to change inclination. The far side of the disk bends over the shadow.
 - **Planetary crescent:** scene 5, phase `0.29`. By `0.86` the planet has passed out of the directed view.

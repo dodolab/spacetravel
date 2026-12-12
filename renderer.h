@@ -97,10 +97,11 @@ struct Settings {
 struct Renderer: GL {
     GLuint scene=program("scene.frag"),stars=program("stars.frag","stars.vert"),
         sum=program("sum.frag"),post=program("post.frag");
-    GLuint tex[4],targets[3];
+    // Texture units 1..5: scene color, local extinction, sum, PNG, disk extinction.
+    GLuint tex[5],targets[3];
     int w=0,h=0;
     Renderer(int seed) {
-        glGenTextures(4,tex);
+        glGenTextures(5,tex);
         GenFramebuffers(3,targets);
         GLuint noise; glGenTextures(1,&noise);
         ActiveTexture(GL_TEXTURE0);
@@ -119,7 +120,7 @@ struct Renderer: GL {
     void resize(int width,int height) {
         if(w==width && h==height) return;
         w=width; h=height;
-        for(int i=0;i<4;i++){
+        for(int i=0;i<5;i++){
             ActiveTexture(GL_TEXTURE1+i);
             glBindTexture(GL_TEXTURE_2D,tex[i]);
             glTexImage2D(GL_TEXTURE_2D,0,i==3?GL_RGBA8:(i==2?GL_RGBA32F:GL_RGBA16F),w,h,0,GL_RGBA,GL_FLOAT,nullptr);
@@ -127,8 +128,9 @@ struct Renderer: GL {
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
             for(int key:{GL_TEXTURE_WRAP_S,GL_TEXTURE_WRAP_T}) glTexParameteri(GL_TEXTURE_2D,key,GL_CLAMP_TO_EDGE);
             if(i==2) GenerateMipmap(GL_TEXTURE_2D);
-            BindFramebuffer(GL_FRAMEBUFFER,targets[i<2?0:i-1]);
-            FramebufferTexture2D(GL_FRAMEBUFFER,i==1?GL_COLOR_ATTACHMENT1:GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,tex[i],0);
+            BindFramebuffer(GL_FRAMEBUFFER,targets[i==2||i==3?i-1:0]);
+            GLenum slot=i==4?GL_COLOR_ATTACHMENT2:i==1?GL_COLOR_ATTACHMENT1:GL_COLOR_ATTACHMENT0;
+            FramebufferTexture2D(GL_FRAMEBUFFER,slot,GL_TEXTURE_2D,tex[i],0);
             if(CheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)
                 throw runtime_error("Framebuffer allocation failed");
         }
@@ -140,32 +142,42 @@ struct Renderer: GL {
     }
     void triangle(){glDrawArrays(GL_TRIANGLES,0,3);}
     void sample(int id,const Camera& cam,double time,int index,double weight,const Settings& s){
-        // The stellar encounter and the cloud are two legs of a single world.
-        bool cloud=id<2;
+        // A shared camera drives the stellar, cloud and galactic coordinates.
+        bool connected=id<3;
         V local=(cam.pos-host)*(1./stellarRadius);
-        double reveal=cloud?ease(log(std::max(1.,local.length()/12.))/log(180.)):1.;
+        double reveal=connected?ease(log(std::max(1.,local.length()/12.))/log(180.)):1.;
+        double diskVisibility=connected?ease((cam.pos.length()-4.95)/14.):0.;
         auto uniforms=[&](){
             set("eye",cam.pos);set("forwardDir",cam.front);set("rightDir",cam.right);set("upDir",cam.up);
             set("frame",V{double(w),double(h),cam.lens});set("clockTime",time);
-            set("scene",cloud?1:id);set("quality",s.quality);set("seed",s.seed);
-            if(cloud){
+            set("scene",connected?1:id);set("quality",s.quality);set("seed",s.seed);
+            if(connected){
                 set("hostCenter",host);set("hostOffset",host-cam.pos);
                 set("solarEye",local);set("reveal",reveal);
+                set("diskEye",diskPosition(cam.pos));set("diskScale",diskScale);
+                set("diskVisibility",diskVisibility);
             }
             set("iteration",index);set("morph",s.morph);set("stellar",s.stellar);
         };
         BindFramebuffer(GL_FRAMEBUFFER,targets[0]);
-        GLenum mrt[]={GL_COLOR_ATTACHMENT0,GL_COLOR_ATTACHMENT1};
-        DrawBuffers(2,mrt);
+        GLenum mrt[]={GL_COLOR_ATTACHMENT0,GL_COLOR_ATTACHMENT1,GL_COLOR_ATTACHMENT2};
+        DrawBuffers(connected?3:2,mrt);
         use(scene);uniforms();triangle();
         glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE);
-        if((cloud && reveal>0.) || id==2 || id==4){
-            // Detach the path texture while sampling it from the point pass.
+        if((connected && reveal>0.) || id==4){
+            // Neither extinction texture can be attached during the catalog passes.
             DrawBuffers(1,mrt);
             FramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT1,GL_TEXTURE_2D,0,0);
+            FramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT2,GL_TEXTURE_2D,0,0);
             use(stars);uniforms();
-            glDrawArrays(GL_POINTS,0,id==2?1850000:(cloud?95000:4200));
+            set("catalog",connected?1:4);
+            glDrawArrays(GL_POINTS,0,connected?95000:4200);
+            if(diskVisibility>0.){
+                set("catalog",2);
+                glDrawArrays(GL_POINTS,0,1850000);
+            }
             FramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT1,GL_TEXTURE_2D,tex[1],0);
+            FramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT2,GL_TEXTURE_2D,tex[4],0);
         }
         BindFramebuffer(GL_FRAMEBUFFER,targets[1]);
         use(sum);set("weight",weight);triangle();

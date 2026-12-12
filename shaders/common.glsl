@@ -2,6 +2,8 @@ layout(binding=0) uniform sampler3D field;
 uniform vec3 eye,forwardDir,rightDir,upDir,frame;
 uniform vec3 hostCenter,solarEye;
 uniform float reveal;
+uniform vec3 diskEye;
+uniform float diskScale,diskVisibility;
 uniform int scene,quality,iteration,seed,morph,stellar;
 uniform float clockTime;
 const float PI=3.14159265;
@@ -39,15 +41,25 @@ vec2 sphere(vec3 o,vec3 d,float radius){
     float b=dot(o,d),s=b*b-dot(o,o)+radius*radius;
     return s<0.?vec2(-1.):vec2(-b-sqrt(s),-b+sqrt(s));
 }
-vec2 volumeRange(vec3 d){
-    vec2 hit=sphere(eye,d,scene==2?1.58:7.6);
-    if(scene==2 && abs(d.y)>.001){
+vec2 volumeRange(vec3 d,bool disk){
+    vec3 origin=disk?diskEye:eye;
+    float r=disk?1.58:7.6;
+    // At the outer camera position the cloud is only a few pixels across.
+    float discriminant=r*r-len2(cross(origin,d));
+    if(discriminant<=0.)return vec2(0.);
+    vec2 hit=-dot(origin,d)+vec2(-1.,1.)*sqrt(discriminant);
+    if(disk && abs(d.y)>.001){
         float height=morph==1?.91:.245;
-        hit.x=max(hit.x,-eye.y/d.y-height/abs(d.y));
-        hit.y=min(hit.y,-eye.y/d.y+height/abs(d.y));
+        hit.x=max(hit.x,-origin.y/d.y-height/abs(d.y));
+        hit.y=min(hit.y,-origin.y/d.y+height/abs(d.y));
     }
     float start=max(hit.x,0.);
     return vec2(start,max(0.,hit.y-start));
+}
+float transmissionAt(vec4 path,vec2 bounds,float distanceAlongRay){
+    float s=4.*sat((distanceAlongRay-bounds.x)/max(bounds.y,.0001));
+    int k=min(3,int(s));
+    return mix(vec4(1.,path.xyz)[k],path[k],s-float(k));
 }
 // Three samples of Planck's law, normalized at 6500 K.
 vec3 thermal(float kelvin){

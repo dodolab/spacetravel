@@ -1,11 +1,13 @@
 layout(location=0) out vec4 color;
 layout(location=1) out vec4 path;
+layout(location=2) out vec4 diskPath;
 void main(){
     vec2 uv=(gl_FragCoord.xy+jitter()-.5*frame.xy)*2.*frame.z/frame.y;
     vec3 d=normalize(forwardDir+uv.x*rightDir+uv.y*upDir);
     vec3 c;
     float T=1.;
     path=vec4(0.);
+    diskPath=vec4(1.);
     if(scene==1){
         float resolved=resolvedFraction();
         bool occulted=false;
@@ -17,10 +19,9 @@ void main(){
             path=vec4(-1.); // solid foreground, not an extinction sample
         }else{
             if(reveal<1.)c+=sky(d)*(.014*(1.-reveal));
-            if(reveal>0.)c+=reveal*volume(d,path,T);
+            if(reveal>0.)c+=reveal*volume(d,path,diskPath,T);
         }
     }else if(scene==3)c=lensScene(d);
-    else if(scene==4)c=driftScene(d,path.x);
-    else c=volume(d,path,T);
+    else c=driftScene(d,path.x);
     color=vec4(clamp(c,0.,300.),T);
 }

@@ -57,7 +57,11 @@ vec4 nebula(vec3 p,vec3 dir){
     float f=fractal(a*2.2+.27*w,5+quality);
     float filament=fractal(a*12.+w*.83+curl,4);
     float shape=wall+.86*f+.21*filament;
-    float fog=exp(-.045*dot(p.xy,p.xy))*(1.-smoothstep(4.75,6.1,abs(p.z)));
+    // The sphere is a traversal bound, not the shape of the cloud. Break up the
+    // outer skin along the same turbulent field as the ionization fronts.
+    float edge=length(p*vec3(1.12,1.58,1.))+.94*curl.x+.46*f;
+    float fog=exp(-.045*dot(p.xy,p.xy))*(1.-smoothstep(3.1,6.4,edge));
+    fog*=1.-smoothstep(6.7,7.6,length(p));
     vec4 dist=vec4(len2(p-beacon[0]),len2(p-beacon[1]),len2(p-beacon[2]),len2(p-beacon[3]));
     float nearest=min(min(dist.x,dist.y),min(dist.z,dist.w));
     shape-=.64*exp(-nearest*1.36);
@@ -67,7 +71,8 @@ vec4 nebula(vec3 p,vec3 dir){
     float body=smoothstep(-.08,.14,shape);
     float fold=exp(1.92*filament-.82*f);
     float dark=pow(sat(.27+soft(a*5.8+.5*w).y+.21*filament),4.);
-    float dust=body*(7.2+fold*6.)+veil*.51*fold+dark*3.5;
+    float skin=exp(-3.65*max(0.,shape-.04));
+    float dust=skin*(body*(3.8+fold*2.9)+dark*2.3)+veil*.51*fold;
     float ions=pow(max(0.,.43-f*.89+filament*.46),3.)*exp(-.49*abs(shape));
     vec3 blue=vec3(.066,.32,1.);
     vec3 copper=vec3(1.,.252,.06);
@@ -87,26 +92,35 @@ vec4 nebula(vec3 p,vec3 dir){
     }
     float heating=(.044+light*.77+.66*smoothstep(-.35,.62,curl.z))*(.11+.89*visibility);
     vec3 emission=(copper*veil*.46+vec3(1.,.57,.28)*rim*1.56)*fold*heating;
+    emission+=vec3(.82,.117,.063)*body*skin*fold*(.28+.52*light);
     emission+=ions*(.047*blue+.046*sources)*(1.-body);
     float scattering=.84*pow(1.16-.8*dot(dir,toLight),-1.5);
     emission+=sources*(light*.006+.005*dust*exp(-2.8*body)*visibility*scattering);
     return vec4(1.28*emission,dust+.075*ions)*fog;
 }
-vec3 volume(vec3 d,out vec4 path,out float transmission){
-    vec2 bounds=volumeRange(d);
+// The disk march also records the radiance and transmission in front of
+// the much smaller cloud. Distances, extinction and ds use the same local units.
+vec3 march(vec3 d,bool disk,vec2 bounds,float splitDepth,out vec4 path,out vec4 foreground){
     float start=bounds.x,span=bounds.y;
+    vec3 origin=disk?diskEye:eye;
     vec3 total=vec3(0.);
     float T=1.;
     path=vec4(1.);
+    foreground=vec4(0.,0.,0.,1.);
     int steps=quality==0?64:quality==1?144:288;
-    if(scene==2) steps=max(40,int(steps*min(1.6,.52+.68*span)));
+    if(disk) steps=max(40,int(steps*min(1.6,.52+.68*span)));
     float xi=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+float(iteration)*.61803399);
     float ds=span/float(steps);
     if(span>0.) for(int i=0;i<steps;i++){
-        vec3 p=eye+(start+ds*(float(i)+xi))*d;
-        vec4 mat=scene==2?galaxy(p):nebula(p,d);
+        vec3 p=origin+(start+ds*(float(i)+xi))*d;
+        vec4 mat=disk?galaxy(p):nebula(p,d);
         float stepT=exp(-mat.w*ds);
-        total+=T*mat.rgb*(mat.w>.0005?(1.-stepT)/mat.w:ds);
+        vec3 delta=T*mat.rgb*(mat.w>.0005?(1.-stepT)/mat.w:ds);
+        if(disk && splitDepth>start+ds*i){
+            float fraction=sat((splitDepth-start)/ds-float(i));
+            foreground=vec4(total+fraction*delta,T*mix(1.,stepT,fraction));
+        }
+        total+=delta;
         T*=stepT;
         if(i+1==steps/4)path.x=T;
         if(i+1==steps/2)path.y=T;
@@ -119,7 +133,27 @@ vec3 volume(vec3 d,out vec4 path,out float transmission){
         }
     }
     path.w=T;
-    transmission=T;
-    if(scene==2)total*=mix(.39,.92,smoothstep(.01,.42,abs(eye.y)));
-    return total+T*sky(d)*(scene==2?.065:.8);
+    return total;
+}
+
+vec3 volume(vec3 d,out vec4 path,out vec4 diskPath,out float transmission){
+    vec2 localBounds=volumeRange(d,false);
+    vec4 unused;
+    vec3 cloud=march(d,false,localBounds,0.,path,unused);
+    diskPath=vec4(1.);
+    transmission=path.w;
+    vec3 background=sky(d);
+    if(diskVisibility<=0.)return cloud+transmission*background*.8;
+
+    vec2 diskBounds=volumeRange(d,true);
+    float depth=localBounds.x>0.?(localBounds.x+.5*localBounds.y)/diskScale:0.;
+    vec4 front;
+    vec3 light=march(d,true,diskBounds,depth,diskPath,front);
+    float exposure=mix(.39,.92,smoothstep(.01,.42,abs(diskEye.y)));
+    // The local cloud absorbs only the light behind it. Dust in the near arm
+    // also attenuates the cloud's own emission. Add the distant sky just once.
+    vec3 diskLight=front.rgb+path.w*(light-front.rgb);
+    transmission*=mix(1.,diskPath.w,diskVisibility);
+    return cloud*mix(1.,front.w,diskVisibility)+diskLight*(exposure*diskVisibility)
+         +transmission*background*mix(.8,.065,diskVisibility);
 }

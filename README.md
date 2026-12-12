@@ -4,7 +4,7 @@ Voyage is a native Windows x64 procedural space flight. Open **Voyage.exe** in t
 
 ![Six GPU renders](stills/preview.jpg)
 
-Full-size frames: [photosphere](stills/photosphere.png) · [stellar departure](stills/departure.png) · [cavity](stills/cavity.png) · [spiral](stills/spiral.png) · [arm crossing](stills/crossing.png) · [shadow](stills/shadow.png) · [drift](stills/drift.png).
+Full-size frames: [photosphere](stills/photosphere.png) · [stellar departure](stills/departure.png) · [cavity](stills/cavity.png) · [cloud ascent](stills/ascent.png) · [spiral](stills/spiral.png) · [arm crossing](stills/crossing.png) · [shadow](stills/shadow.png) · [drift](stills/drift.png).
 
 ## Start
 
@@ -20,14 +20,17 @@ Use an up-to-date graphics driver supporting **OpenGL 4.5 compatibility**, inclu
 
 To rebuild, install a recent x86-64 MinGW-w64 GCC with `g++` on PATH (tested with WinLibs GCC 15.2 UCRT). Run `.\build.cmd` from PowerShell or Command Prompt. Shaders are loaded at startup, so edits to GLSL only require a restart.
 
+If Windows has the previous binary open, build and run a second copy with `.\build.cmd Voyage-Galaxy.exe` and `.\Voyage-Galaxy.exe --scene 2 --phase 0.60`. Use `-Executable .\Voyage-Galaxy.exe` with either PowerShell script. After closing the older program, run `.\build.cmd` before using `Voyage.exe` again so its shader interface matches the current source.
+
 ## Flight controls
 
-The five legs play in order, then loop in about 3 minutes 57 seconds. **The star and nebula share one space.** After the close pass, the camera pulls back for 20 seconds until the star becomes a point lighting the surrounding cloud. To start just before departure, run `.\Voyage.exe --scene 1 --phase 0.64`. The other four transitions use 3.6-second dissolves between separate environments.
+The five legs play in order, then loop in about 4 minutes 30 seconds. **The star, nebula and galaxy share one space.** The camera pulls back from the star, crosses its cloud, rises above the spiral arm and turns back toward the disk. Start at `--scene 1 --phase 0.64` for stellar departure or `--scene 2 --phase 0.60` for galactic ascent. The remaining three transitions use 3.6-second dissolves.
 
 - **1–5:** restart at the star, nebula, galaxy, black hole or interstellar drift.
 - **M:** enter free flight at the current pose; press again to dissolve back to the flight path.
 - **Mouse:** look around in free flight. **W/S**, **A/D**, **E/C** move forward/back, left/right, up/down. **Wheel** adjusts speed; **Shift** gives a 5× boost.
 - **Hold F** in free flight to smoothly face the host star, galaxy center, black hole or planet. To return from the nebula, hold **F** until centered, then keep holding it with **Shift+W**. Speed scales down near the star and stops short of the surface. Use **F+Shift+S** to back away.
+- **Hold H** anywhere on legs 1–3 to track the original star, even from outside the galaxy. Once centered, use **H+Shift+W** to fly home through the same cloud.
 - **Space:** pause / resume. Stationary automatic views progressively refine to 64 samples. Free flight can still move around frozen objects.
 - **[ / ]:** halve / double simulated time and tour speed. **− / +:** exposure in quarter stops.
 - **Q:** cycle High → Extreme → Fast. **G:** change galaxy morphology. **T:** change stellar temperature and activity.
@@ -53,7 +56,7 @@ All options are optional. The first frame of the tour is a warm stellar encounte
 .\Voyage.exe --bench 100 --quality 1
 ```
 
-`stills.ps1` reproduces the seven 1080p PNGs. `verify.ps1` checks distinct nonblank frames, repeatability, seed variation, morphology, departure samples and an exact match between star exit and nebula entry on the local GPU. Both scripts require PowerShell with local script execution enabled. No script is necessary for playback.
+`stills.ps1` reproduces the eight 1080p PNGs; pass `-Only 'cavity','ascent'` to render a subset. `verify.ps1` checks distinct nonblank frames, repeatability, seed variation, morphology and identical endpoints at both continuous boundaries on the local GPU. Both scripts require PowerShell with local script execution enabled. No script is necessary for playback.
 
 For the CPU-only camera tests, run `g++ -std=c++20 -O2 -static tests/flight.cpp -o check-flight.exe` followed by `.\check-flight.exe`.
 

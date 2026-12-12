@@ -49,22 +49,29 @@ struct Camera {
 };
 constexpr int countScenes=5;
 constexpr const char* names[]={"star","nebula","galaxy","hole","drift"};
-constexpr double duration[]={60,48,56,52,35};
+constexpr double duration[]={60,78,56,52,35};
 constexpr double speed[]={0.28,0.6,0.16,4.,0.48};
 constexpr V host{.36,.49,1.23};
 constexpr V planet{.1,-.53,-1.};
 constexpr double stellarRadius=1e-7; // cloud units; subtract in double before converting to floats
 constexpr double encounterSeconds=40;
+constexpr double crossingSeconds=48;
+constexpr double diskScale=2500.; // cloud units per galactic disk unit
+constexpr V cloudAnchor{.247,.008,.601}; // r=0.65, on the default logarithmic spiral
+constexpr V nucleus=V{-cloudAnchor.x*diskScale,-cloudAnchor.y*diskScale,-cloudAnchor.z*diskScale};
+inline V diskPosition(V pos){return cloudAnchor+pos*(1./diskScale);}
+inline V cloudPosition(V pos){return (pos-cloudAnchor)*diskScale;}
 constexpr V cloudEntry{-.96,-.18,4.8};
 constexpr V entryHeading{.28,.14,-1};
-constexpr double overlapAfter(int scene){return scene==0?0.:3.6;}
-constexpr V focusTarget(int scene){return scene<2?host:scene==4?planet:V{};}
+constexpr double overlapAfter(int scene){return scene<2?0.:3.6;}
+constexpr V focusTarget(int scene){return scene<2?host:scene==2?nucleus:scene==4?planet:V{};}
 
 inline void moveCloudCamera(Camera& cam,V& drift,V request,double throttle,double dt){
     // Cap displacement as well as target speed: inertial drift from the cloud
     // must not carry the camera through a star just 10^-7 cloud units across.
     double distance=(cam.pos-host).length();
-    double speedLimit=std::min(.6,distance*.22)*throttle;
+    double cruise=std::min(.6,distance*.22)+std::max(0.,distance-6.)*.22;
+    double speedLimit=std::min(.16*diskScale,cruise)*throttle;
     drift=drift+(request.unit()*speedLimit-drift)*(1-exp(-6*dt));
     if(drift.length()*dt>distance*.2)drift=drift.unit()*(distance*.2/dt);
     cam.pos=cam.pos+drift*dt;
@@ -99,21 +106,41 @@ inline Camera stellarFlight(double seconds){
            .89*apparentRadius*ease(t*1.5)*(1.-recenter)-.07*pan);
     return c;
 }
+
+inline Camera galaxyFlight(double phase){
+    double t=(.26*phase+.74*ease(phase))*ease(phase/.07);
+    double a=-.58+1.13*t, d=3.72*exp(-2.64*t);
+    double y=d*(.44+.34*sin(4.3*t))-.112*t;
+    V p={d*sin(a)+.24*t,y,d*cos(a)};
+    V target={.14*t,.012+.064*ease((t-.69)/.31),.08*t};
+    return {cloudPosition(p),cloudPosition(target),-.35+.54*t,45};
+}
+inline Camera cloudFlight(double seconds){
+    double phase=std::min(seconds/crossingSeconds,1.);
+    double t=(.26*phase+.74*ease(phase))*ease(phase/.12);
+    t+=.26*(1.-phase)*ease((phase-.90)/.10);
+    V p=cloudEntry+V{1.64*t,.28*sin(5*t),-7.9*t};
+    V heading=(entryHeading+V{-.47*t,-.22*t,0}).unit();
+    double roll=.23-.46*t;
+    if(seconds<=crossingSeconds)return {p,p+heading,roll,59};
+
+    // Swing out above the dust, keeping the cloud in view until the disk dominates.
+    Camera end=galaxyFlight(0);
+    double u=ease((seconds-crossingSeconds)/(duration[1]-crossingSeconds));
+    double distance=2.*expm1(u*log1p((end.pos-p).length()*.5));
+    V offset=(end.pos-p).unit();
+    V dir=(offset+V{-.34,.52,-.32}*sin(3.141592653589793*u)).unit();
+    p=p+dir*distance;
+    double track=ease(u/.38),wide=ease((u-.43)/.57);
+    V look=(heading*(1.-track)-dir*track).unit()*(1.-wide)+end.front*wide;
+    return {p,p+look,roll-.12*u+.27*sin(3.141592653589793*u),59-14*u};
+}
 inline Camera flight(int scene,double phase) {
     double t=0.26*phase+0.74*ease(phase);
     switch(scene) {
     case 0:return stellarFlight(phase*duration[0]);
-    case 1: {
-        t*=ease(phase/.12);
-        V p=cloudEntry+V{1.64*t,.28*sin(5*t),-7.9*t};
-        return {p,p+entryHeading+V{-.47*t,-.22*t,0},.23-.46*t,59};
-    }
-    case 2: {
-        double a=-.58+1.13*t, d=3.72*exp(-2.64*t);
-        double y=d*(.44+.34*sin(4.3*t))-.112*t;
-        V p={d*sin(a)+.24*t,y,d*cos(a)};
-        return {p,{.14*t,.012+.064*ease((t-.69)/.31),.08*t},-.35+.54*t,45};
-    }
+    case 1:return cloudFlight(phase*duration[1]);
+    case 2:return galaxyFlight(phase);
     case 3: {
         double a=-1.72+3.85*t, d=33-17*sin(2.95*t);
         V p={d*sin(a),d*(.28+.216*cos(5.50*t)),d*cos(a)};
