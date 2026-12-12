@@ -4,7 +4,17 @@
 
 The prototype uses C++20, Win32/WGL and GLSL 4.50. This kept the application native on the target machine with no dependency installer, and made the same shader paths available to fullscreen playback, PNG capture and benchmarking. A compute pass builds the reusable random field; fragment shaders solve the actual optical paths. A graphics pipeline also allows hardware rasterization of the resolved stellar population with additive blending. No reference photographs, downloaded shaders, skyboxes or pre-rendered videos are used as assets.
 
-`flight.h` evaluates smooth camera curves in double precision. Local length units are stellar radii, cloud coordinates, galaxy disk scales, Schwarzschild radii and planetary scene coordinates respectively. The GPU gets float coordinates in the active local frame. The galaxy uses an exponential approach, decreasing elevation and a bank into its disk. The hole is viewed along a changing inclination and azimuth, above the disk. `main.cpp` renders both camera paths during each overlap and interpolates their radiances with a cubic ease. Free flight uses damped translation, local look axes and scene-dependent base speeds.
+`flight.h` evaluates smooth camera curves in double precision. The star and nebula share cloud coordinates; the other environments use galaxy disk scales, Schwarzschild radii and planetary coordinates. The galaxy uses an exponential approach, decreasing elevation and a bank into its disk. The hole is viewed along a changing inclination and azimuth, above the disk. The four transitions between unrelated coordinate frames render both camera paths and interpolate their radiances over 3.6 seconds. Free flight uses damped translation and local look axes. Holding F rotates the entire basis toward the subject with a bounded angular speed.
+
+## Continuous stellar departure
+
+![Departure at 43.2, 45.6 and 48 seconds](stills/pullback.jpg)
+
+The first 40 seconds orbit the photosphere. During the next 20 seconds, the camera moves outward along a curved path, interpolating the **logarithm of distance** from about 1.28 to 38.6 million stellar radii. The view tracks the changing apparent radius, then aligns with the cloud flight. There is no scene dissolve at the boundary: both legs use the same gas, light sources and stellar catalog. In manual flight, speed is proportional to host distance up to a ceiling. Per-frame displacement cannot exceed one fifth of that distance.
+
+The host occupies one ten-millionth of a cloud unit in radius. `renderer.h` subtracts the host position from the camera in CPU double precision, then sends the cloud position and relative offsets separately. The solar shader uses closest approach to calculate intersections, avoiding cancellation near the limb. As the projected radius falls from 3.8 to 1.2 pixels, complementary weights transfer the host from resolved geometry to stellar catalog entry zero. The camera gradually exposes the gas and background between 12 and 2,160 radii; this gain curve and the point-source brightness are cinematic, not photometric calibration.
+
+The first pullback lost the disk below the frame. Making pitch follow the apparent radius corrected the framing. `tests/flight.cpp` checks the path at 60 Hz, matches the two endpoint poses and simulates an approach and retreat with focus at four time steps. `verify.ps1` checks four intermediate images and identical endpoint PNG hashes. A 480-frame accelerated windowed run exercised playback across the boundary.
 
 `renderer.h` loads the GL entry points and composes the scene shader from `common.glsl`, `sky.glsl`, `solar.glsl`, `volume.glsl`, `lens.glsl` and `scene.frag`. The pipeline is:
 
@@ -37,6 +47,10 @@ The `validation/` directory retains intermediate frames, not golden images. Each
 Final stills use 24 spatial/ray samples at 1920×1080. They are cleaner than live frames, especially where thin structures approach a pixel in size. The revised code also completed a 120-frame windowed playback test starting at nebula phase 0.91, rate 5, and the GPU checks in `verify.ps1`. These checks do not certify physical accuracy or test every interactive control.
 
 ## Performance
+
+With the continuous departure, a new High run at 1080p on the same GPU measured **6.40 / 12.90 ms** mean / p95 for the 60-second star leg (including the cloud reveal), **12.57 / 14.09 ms** for the nebula, **15.93 / 21.32 ms** for the galaxy, **3.23 / 4.14 ms** for the hole and **1.69 / 2.29 ms** for drift. The first leg now includes volumetric rendering, so its mean is not directly comparable with the original 40-second orbit.
+
+### Original five-shot baseline
 
 Windows x64, RTX 4090, NVIDIA 610.88, OpenGL 4.6. Native 1920×1080, default seed 31. Each `--bench 100` run warmed up eight frames per environment, then timed 100 evenly spaced views with `glFinish` after each one. The following are **mean / p95 milliseconds** in the order star, nebula, galaxy, hole, drift:
 

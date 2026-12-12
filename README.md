@@ -4,7 +4,7 @@ Voyage is a native Windows x64 procedural space flight. Open **Voyage.exe** in t
 
 ![Six GPU renders](stills/preview.jpg)
 
-Full-size frames: [photosphere](stills/photosphere.png) · [cavity](stills/cavity.png) · [spiral](stills/spiral.png) · [arm crossing](stills/crossing.png) · [shadow](stills/shadow.png) · [drift](stills/drift.png).
+Full-size frames: [photosphere](stills/photosphere.png) · [stellar departure](stills/departure.png) · [cavity](stills/cavity.png) · [spiral](stills/spiral.png) · [arm crossing](stills/crossing.png) · [shadow](stills/shadow.png) · [drift](stills/drift.png).
 
 ## Start
 
@@ -20,11 +20,12 @@ To rebuild, install a recent x86-64 MinGW-w64 GCC with `g++` on PATH (tested wit
 
 ## Flight controls
 
-The five shots play in order, then loop. Each runs for 35–56 seconds with 3.6-second overlapping dissolves, about 3 minutes 33 seconds per cycle. These are separately scaled environments, **not** one continuous astronomical coordinate map. `M` frees the camera within the current environment.
+The five legs play in order, then loop in about 3 minutes 57 seconds. **The star and nebula share one space.** After the close pass, the camera pulls back for 20 seconds until the star becomes a point lighting the surrounding cloud. To start just before departure, run `.\Voyage.exe --scene 1 --phase 0.64`. The other four transitions use 3.6-second dissolves between separate environments.
 
 - **1–5:** restart at the star, nebula, galaxy, black hole or interstellar drift.
 - **M:** enter free flight at the current pose; press again to dissolve back to the flight path.
 - **Mouse:** look around in free flight. **W/S**, **A/D**, **E/C** move forward/back, left/right, up/down. **Wheel** adjusts speed; **Shift** gives a 5× boost.
+- **Hold F** in free flight to smoothly face the host star, galaxy center, black hole or planet. To return from the nebula, hold **F** until centered, then keep holding it with **Shift+W**. Speed scales down near the star and stops short of the surface. Use **F+Shift+S** to back away.
 - **Space:** pause / resume. Stationary automatic views progressively refine to 64 samples. Free flight can still move around frozen objects.
 - **[ / ]:** halve / double simulated time and tour speed. **− / +:** exposure in quarter stops.
 - **Q:** cycle High → Extreme → Fast. **G:** change galaxy morphology. **T:** change stellar temperature and activity.
@@ -50,6 +51,8 @@ All options are optional. The first frame of the tour is a warm stellar encounte
 .\Voyage.exe --bench 100 --quality 1
 ```
 
-`stills.ps1` reproduces the six 1080p PNGs. `verify.ps1` checks distinct nonblank frames, repeatability, seed variation and morphology on the local GPU. Both scripts require PowerShell with local script execution enabled. No script is necessary for playback.
+`stills.ps1` reproduces the seven 1080p PNGs. `verify.ps1` checks distinct nonblank frames, repeatability, seed variation, morphology, departure samples and an exact match between star exit and nebula entry on the local GPU. Both scripts require PowerShell with local script execution enabled. No script is necessary for playback.
+
+For the CPU-only camera tests, run `g++ -std=c++20 -O2 -static tests/flight.cpp -o check-flight.exe` followed by `.\check-flight.exe`.
 
 Read the [renderer notes, validation and performance](ENGINE.md) for the actual implementation. The separate [literature review](reports/Rendering%20astronomical%20journeys.md) describes research and potential future work, **not** a specification of shipped features.

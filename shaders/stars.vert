@@ -1,4 +1,5 @@
 layout(binding=2) uniform sampler2D paths;
+uniform vec3 hostOffset;
 out vec3 energy;
 out float size;
 void main(){
@@ -8,6 +9,7 @@ void main(){
     vec3 g=hash3(uvec3(13,id,uint(seed)));
     vec3 p;
     float flux,temp=3200.+v.y*6900.;
+    bool isHost=scene==1 && id==0u;
     if(scene==2){
         float r=.014+1.25*pow(h.x,1.31);
         float a=armAngle(r)+PI*float(id%2u)+(.85-r*.48)*(v.x+g.z+h.y-1.5);
@@ -25,15 +27,20 @@ void main(){
         if(scene==1){
             if(g.x<.32) p=beacon[id%4u]+(h-.5)*(1.+5.*v.y);
             if(id<4u){p=beacon[id];flux=345.;temp=id==1u?4900.:10800.;}
+            if(isHost)temp=hostTemperature();
         }else p*=3.;
     }
-    vec3 delta=p-eye;
+    // At the point/surface crossover, subtracting two cloud positions in float
+    // would move the host by several pixels as the camera travels.
+    vec3 delta=isHost?hostOffset:p-eye;
     float z=dot(delta,forwardDir);
-    vec2 ndc=vec2(dot(rightDir,delta)*frame.y/frame.x,dot(upDir,delta))/(z*frame.z);
     gl_Position=vec4(2.,2.,2.,1.);
     gl_PointSize=1.;
-    if(z<=.0001 || any(greaterThan(abs(ndc),vec2(1.15))))return;
+    if(z<=0.)return;
+    vec2 ndc=vec2(dot(rightDir,delta)*frame.y/frame.x,dot(upDir,delta))/(z*frame.z);
+    if(any(greaterThan(abs(ndc),vec2(1.15))))return;
     vec4 path=textureLod(paths,ndc*.5+.5,0.);
+    if(scene==1 && !isHost && path.x<0.)return;
     float dist=length(delta);
     float T;
     if(scene==4)T=dist<path.x?1.:0.;
@@ -49,6 +56,7 @@ void main(){
     if(brightness<.00035)return;
     size=clamp(3.+sqrt(brightness)*3.,3.,85.)*max(1.,frame.y/1440.);
     energy=thermal(temp)*min(150.,brightness);
+    if(scene==1)energy*=isHost?1.-resolvedFraction():reveal;
     gl_Position=vec4(ndc-jitter()*2./frame.xy,0.,1.);
     gl_PointSize=size;
 }

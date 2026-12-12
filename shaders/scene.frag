@@ -6,8 +6,20 @@ void main(){
     vec3 c;
     float T=1.;
     path=vec4(0.);
-    if(scene==0)c=sunScene(d);
-    else if(scene==3)c=lensScene(d);
+    if(scene==1){
+        float resolved=resolvedFraction();
+        bool occulted=false;
+        vec3 source=vec3(0.);
+        if(resolved>0.)source=solarRadiance(d,occulted);
+        float gain=1.+min(95.,.00048*sq(max(0.,length(solarEye)-12.)));
+        c=source*(gain*resolved);
+        if(occulted){
+            path=vec4(-1.); // solid foreground, not an extinction sample
+        }else{
+            if(reveal<1.)c+=sky(d)*(.014*(1.-reveal));
+            if(reveal>0.)c+=reveal*volume(d,path,T);
+        }
+    }else if(scene==3)c=lensScene(d);
     else if(scene==4)c=driftScene(d,path.x);
     else c=volume(d,path,T);
     color=vec4(clamp(c,0.,300.),T);

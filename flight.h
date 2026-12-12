@@ -7,6 +7,7 @@ struct V {
     V operator+(V b) const { return {x+b.x,y+b.y,z+b.z}; }
     V operator-(V b) const { return {x-b.x,y-b.y,z-b.z}; }
     V operator*(double w) const { return {x*w,y*w,z*w}; }
+    double dot(V b) const { return x*b.x+y*b.y+z*b.z; }
     V cross(V b) const { return {y*b.z-z*b.y,z*b.x-x*b.z,x*b.y-y*b.x}; }
     double length() const { return sqrt(x*x+y*y+z*z); }
     V unit() const { return *this*(1/std::max(length(),1e-12)); }
@@ -30,25 +31,82 @@ struct Camera {
         front=front*cos(pitch)+up*sin(pitch);
         up=right.cross(front).unit();
     }
+    void focus(V target,double dt) {
+        V to=target-pos;
+        if(to.length()<1e-12)return;
+        V axis=front.cross(to.unit());
+        double angle=atan2(axis.length(),front.dot(to.unit()));
+        // Rotate the basis together to retain roll, even when crossing a pole.
+        axis=axis.length()<1e-12?up:axis.unit();
+        double step=std::min(1.25*dt,angle*(1.-exp(-6.*dt)));
+        auto rotate=[&](V v){
+            return v*cos(step)+axis.cross(v)*sin(step)+axis*(axis.dot(v)*(1.-cos(step)));
+        };
+        front=rotate(front).unit();
+        right=front.cross(rotate(up)).unit();
+        up=right.cross(front);
+    }
 };
 constexpr int countScenes=5;
 constexpr const char* names[]={"star","nebula","galaxy","hole","drift"};
-constexpr double duration[]={40,48,56,52,35};
+constexpr double duration[]={60,48,56,52,35};
 constexpr double speed[]={0.28,0.6,0.16,4.,0.48};
+constexpr V host{.36,.49,1.23};
+constexpr V planet{.1,-.53,-1.};
+constexpr double stellarRadius=1e-7; // cloud units; subtract in double before converting to floats
+constexpr double encounterSeconds=40;
+constexpr V cloudEntry{-.96,-.18,4.8};
+constexpr V entryHeading{.28,.14,-1};
+constexpr double overlapAfter(int scene){return scene==0?0.:3.6;}
+constexpr V focusTarget(int scene){return scene<2?host:scene==4?planet:V{};}
+
+inline void moveCloudCamera(Camera& cam,V& drift,V request,double throttle,double dt){
+    // Cap displacement as well as target speed: inertial drift from the cloud
+    // must not carry the camera through a star just 10^-7 cloud units across.
+    double distance=(cam.pos-host).length();
+    double speedLimit=std::min(.6,distance*.22)*throttle;
+    drift=drift+(request.unit()*speedLimit-drift)*(1-exp(-6*dt));
+    if(drift.length()*dt>distance*.2)drift=drift.unit()*(distance*.2/dt);
+    cam.pos=cam.pos+drift*dt;
+    V offset=cam.pos-host;
+    if(offset.length()<stellarRadius*1.015){
+        V normal=offset.unit();
+        cam.pos=host+normal*(stellarRadius*1.015);
+        drift=drift-normal*std::min(0.,drift.dot(normal));
+    }
+}
+
+inline Camera stellarFlight(double seconds){
+    double phase=std::min(1.,seconds/encounterSeconds);
+    double t=.26*phase+.74*ease(phase);
+    double a=-.62+t*1.56, d=4.85-3.57*ease(t*1.22);
+    V local=V{sin(a),0,cos(a)}*d+V{0,.24-.14*t,0};
+    double departure=ease((seconds-encounterSeconds)/(duration[0]-encounterSeconds));
+    V outward=cloudEntry-host;
+    // Recenter on the limb, then keep the star in frame through the change of scale.
+    double recenter=ease(departure/.26);
+    V direction=(local.unit()*(1.-departure)+outward.unit()*departure).unit();
+    double radius=local.length()*stellarRadius;
+    radius*=exp(departure*log(outward.length()/radius));
+    V pos=host+direction*radius;
+    double align=ease((departure-.67)/.33);
+    V view=direction*(align-1.)+entryHeading.unit()*align;
+    double roll=-.24+.32*t;
+    Camera c(pos,pos+view,roll+(.23-roll)*departure,46+13*departure);
+    double apparentRadius=asin(std::min(1.,stellarRadius/radius));
+    double pan=sin(3.141592653589793*departure);
+    c.turn((-.13+.1*t)*(1.-recenter)+.165*pan,
+           .89*apparentRadius*ease(t*1.5)*(1.-recenter)-.07*pan);
+    return c;
+}
 inline Camera flight(int scene,double phase) {
     double t=0.26*phase+0.74*ease(phase);
     switch(scene) {
-    case 0: {
-        double a=-.62+t*1.56, d=4.85-3.57*ease(t*1.22);
-        V radial{sin(a),0,cos(a)};
-        V pos=radial*d+V{0,.24-.14*t,0};
-        Camera c(pos,{0,0,0},-.24+.32*t,46);
-        c.turn(-.13+.1*t, .89*asin(1/pos.length())*ease(t*1.5));
-        return c;
-    }
+    case 0:return stellarFlight(phase*duration[0]);
     case 1: {
-        V p={-.96+1.64*t,.28*sin(5*t)-.18,4.8-7.9*t};
-        return {p,p+V{.28-.47*t,.14-.22*t,-1},.23-.46*t,59};
+        t*=ease(phase/.12);
+        V p=cloudEntry+V{1.64*t,.28*sin(5*t),-7.9*t};
+        return {p,p+entryHeading+V{-.47*t,-.22*t,0},.23-.46*t,59};
     }
     case 2: {
         double a=-.58+1.13*t, d=3.72*exp(-2.64*t);

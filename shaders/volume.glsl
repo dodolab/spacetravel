@@ -71,7 +71,8 @@ vec4 nebula(vec3 p,vec3 dir){
     float ions=pow(max(0.,.43-f*.89+filament*.46),3.)*exp(-.49*abs(shape));
     vec3 blue=vec3(.066,.32,1.);
     vec3 copper=vec3(1.,.252,.06);
-    vec3 ice=vec3(.45,.78,1.);
+    // The host also powers this reflection cavity; blue scattering is stronger.
+    vec3 ice=stellar==0?vec3(.45,.78,1.):thermal(hostTemperature())*vec3(.6,1.,1.9);
     vec3 sources=ice/(.18+dist.x)+vec3(1.,.44,.26)/(.24+dist.y)
                 +blue/(.14+dist.z)+vec3(1.,.62,.41)/(.32+dist.w);
     vec4 weights=1./(.11+dist);

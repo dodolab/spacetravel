@@ -140,10 +140,18 @@ struct Renderer: GL {
     }
     void triangle(){glDrawArrays(GL_TRIANGLES,0,3);}
     void sample(int id,const Camera& cam,double time,int index,double weight,const Settings& s){
+        // The stellar encounter and the cloud are two legs of a single world.
+        bool cloud=id<2;
+        V local=(cam.pos-host)*(1./stellarRadius);
+        double reveal=cloud?ease(log(std::max(1.,local.length()/12.))/log(180.)):1.;
         auto uniforms=[&](){
             set("eye",cam.pos);set("forwardDir",cam.front);set("rightDir",cam.right);set("upDir",cam.up);
             set("frame",V{double(w),double(h),cam.lens});set("clockTime",time);
-            set("scene",id);set("quality",s.quality);set("seed",s.seed);
+            set("scene",cloud?1:id);set("quality",s.quality);set("seed",s.seed);
+            if(cloud){
+                set("hostCenter",host);set("hostOffset",host-cam.pos);
+                set("solarEye",local);set("reveal",reveal);
+            }
             set("iteration",index);set("morph",s.morph);set("stellar",s.stellar);
         };
         BindFramebuffer(GL_FRAMEBUFFER,targets[0]);
@@ -151,12 +159,12 @@ struct Renderer: GL {
         DrawBuffers(2,mrt);
         use(scene);uniforms();triangle();
         glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE);
-        if(id==1 || id==2 || id==4){
+        if((cloud && reveal>0.) || id==2 || id==4){
             // Detach the path texture while sampling it from the point pass.
             DrawBuffers(1,mrt);
             FramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT1,GL_TEXTURE_2D,0,0);
             use(stars);uniforms();
-            glDrawArrays(GL_POINTS,0,id==2?1850000:(id==1?95000:4200));
+            glDrawArrays(GL_POINTS,0,id==2?1850000:(cloud?95000:4200));
             FramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT1,GL_TEXTURE_2D,tex[1],0);
         }
         BindFramebuffer(GL_FRAMEBUFFER,targets[1]);

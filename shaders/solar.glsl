@@ -16,7 +16,7 @@ vec3 surface(vec3 p,float mu,float t,vec3 tint){
     vec3 v=soft(q+vec3(0.,0.,t*.045)).xyz;
     float f=fractal(q+.48*v,6);
     vec3 w=n+.009*v+.002*soft(n*80.+v+t*.16).xyz;
-    float footprint=2.*frame.z*max(.02,length(eye)-1.)/frame.y;
+    float footprint=2.*frame.z*max(.02,length(solarEye)-1.)/frame.y;
     float detail=1.-smoothstep(.001,.005,footprint/(mu+.2));
     float cellsPerRadius=stellar==1?236.:stellar==2?640.:412.;
     float gran=mix(.55,granules(w*cellsPerRadius,t),detail);
@@ -47,30 +47,34 @@ float arches(vec3 p,vec3 pole,float size,float t,vec3 warpField){
     float hair=soft(vec3(r*22.,a.z*16.,.12*t+sin(3.*a.x+t*.3))).r;
     return power*exp(3.3*hair)*(.5+.5*sq(sin(t*.63+size*33.)));
 }
-vec3 sunScene(vec3 d){
-    vec2 hit=sphere(eye,d,1.),outer=sphere(eye,d,1.42);
+vec3 solarRadiance(vec3 d,out bool occulted){
+    // Parameterize the ray about closest approach to avoid subtracting large squared distances.
+    vec3 closest=cross(d,cross(solarEye,d));
+    float start=dot(solarEye,d),b=length(closest);
+    occulted=start<0. && b<1.;
+    if(b>=1.42)return vec3(0.);
+    float shellHalf=sqrt(1.42*1.42-b*b);
+    if(start>=shellHalf)return vec3(0.);
+    float nearT=max(start,-shellHalf),farT=occulted?-sqrt(max(0.,1.-b*b)):shellHalf;
     float t=clockTime*.3;
     mat2 turn=spin(t*.011);
-    vec3 tint=thermal(stellar==0?4300.:stellar==1?3050.:11800.);
+    vec3 tint=thermal(hostTemperature());
     if(stellar==0)tint*=vec3(1.,.62,.26);
     float activity=stellar==1?1.7:stellar==2?.57:1.;
-    float b=length(cross(eye,d));
-    vec3 c=sky(d)*.014;
-    if(outer.y<=0.)return c;
-    if(hit.x>0.){
-        vec3 n=normalize(eye+hit.x*d);
+    vec3 c=vec3(0.);
+    if(occulted){
+        vec3 n=normalize(closest+farT*d);
         float mu=sat(-dot(n,d));
         n.xz=turn*n.xz;
         c=surface(n,mu,t,tint);
     }
-    float nearT=max(outer.x,0.),farT=hit.x>0.?hit.x:outer.y;
     int steps=(quality==0?28:quality==1?64:112);
-    if(hit.x>0.&&b<.955)steps/=2;
+    if(occulted&&b<.955)steps/=2;
     float ds=(farT-nearT)/float(steps);
     float offset=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+.618*iteration);
     float corona=0.;
     for(int i=0;i<steps;i++){
-        vec3 p=eye+d*(nearT+(i+offset)*ds);
+        vec3 p=closest+d*(nearT+(i+offset)*ds);
         p.xz=turn*p.xz;
         float h=length(p)-1.;
         vec3 n=normalize(p);
@@ -84,5 +88,5 @@ vec3 sunScene(vec3 d){
     }
     vec3 flame=mix(tint,vec3(1.,.16,.021),stellar==2?0.:.72);
     float exposureAdjustedFlux=stellar==1?.64:stellar==2?1.42:1.;
-    return exposureAdjustedFlux*(c+flame*corona*activity*(hit.x>0.?.48:1.));
+    return exposureAdjustedFlux*(c+flame*corona*activity*(occulted?.48:1.));
 }

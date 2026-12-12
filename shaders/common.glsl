@@ -1,5 +1,7 @@
 layout(binding=0) uniform sampler3D field;
 uniform vec3 eye,forwardDir,rightDir,upDir,frame;
+uniform vec3 hostCenter,solarEye;
+uniform float reveal;
 uniform int scene,quality,iteration,seed,morph,stellar;
 uniform float clockTime;
 const float PI=3.14159265;
@@ -58,4 +60,9 @@ float armAngle(float r){
     return 3.74*log(1.+7.5*u)+.84;
 }
 float warp(vec2 xz){return .065*xz.x*xz.y+.012*sin(6.*xz.y)*xz.x;}
-const vec3 beacon[4]=vec3[4](vec3(.36,.49,1.23),vec3(-1.25,.02,-.68),vec3(.63,.04,-2.11),vec3(-.44,-.38,-4.3));
+vec3 beacon[4]=vec3[4](hostCenter,vec3(-1.25,.02,-.68),vec3(.63,.04,-2.11),vec3(-.44,-.38,-4.3));
+float hostTemperature(){return stellar==0?4300.:stellar==1?3050.:11800.;}
+float resolvedFraction(){
+    float radiusPixels=frame.y/(2.*frame.z*length(solarEye));
+    return smoothstep(1.2,3.8,radiusPixels);
+}

@@ -3,10 +3,10 @@ $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
     Add-Type -AssemblyName System.Drawing
-    function Render([string]$name, [int]$id, [int]$seed, [int]$morph) {
+    function Render([string]$name, [int]$id, [int]$seed, [int]$morph, [string]$phase = '0.42') {
         $file = "validation/check/$name.png"
         .\Voyage.exe --capture $file --width 480 --height 270 --quality 1 --samples 3 `
-            --scene $id --phase 0.42 --seed $seed --morph $morph | Out-Host
+            --scene $id --phase $phase --seed $seed --morph $morph | Out-Host
         if ($LASTEXITCODE) { throw "Failed to render $name" }
         $image = [System.Drawing.Bitmap]::FromFile((Resolve-Path $file).Path)
         try {
@@ -31,6 +31,12 @@ try {
     if (($images | Sort-Object -Unique).Count -ne 5) { throw 'Duplicate scenes' }
     if ((Render 'repeat' 2 31 0) -ne $images[1]) { throw 'Repeatability failure' }
     if ((Render 'alternate' 2 777 0) -eq $images[1]) { throw 'Seed ignored' }
+    $departure = Render 'departure' 1 31 0 '1'
+    $entry = Render 'entry' 2 31 0 '0'
+    if ($departure -ne $entry) { throw 'Star departure and nebula entry do not match' }
+    foreach ($phase in '0.72','0.76','0.80','0.90') {
+        if ((Render "pullback$phase" 1 31 0 $phase) -eq $entry) { throw "Static departure at $phase" }
+    }
     foreach ($kind in 1..3) {
         if ((Render "morph$kind" 3 31 $kind) -eq $images[2]) { throw "Morphology $kind ignored" }
     }

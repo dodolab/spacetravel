@@ -124,34 +124,37 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
         int w=rect.right,h=rect.bottom;
         if(!w||!h)continue;
         if(!paused)anim+=dt*opt.rate;
-        constexpr double overlap=3.6;
         if(returning>0.){
             returning=std::max(0.,returning-dt/1.6);
             cam=flight(id,phase);
         }else if(manual){
             POINT pt{w/2,h/2},cursor;ClientToScreen(hwnd,&pt);GetCursorPos(&cursor);
-            cam.turn((cursor.x-pt.x)*.0015,(pt.y-cursor.y)*.0015);
+            if(key('F'))cam.focus(focusTarget(id),dt);
+            else cam.turn((cursor.x-pt.x)*.0015,(pt.y-cursor.y)*.0015);
             SetCursorPos(pt.x,pt.y);
             velocity=std::clamp(velocity*pow(1.35,wheel),.005,100.);
             V request=cam.front*(key('W')-key('S'))+cam.right*(key('D')-key('A'))+cam.up*(key('E')-key('C'));
-            double v=velocity*speed[id]*(key(VK_SHIFT)?5:1);
-            drift=drift+(request.unit()*v-drift)*(1-exp(-6*dt));
-            cam.pos=cam.pos+drift*dt;
-            double limit=id==0?1.015:id==3?1.55:0.;
-            if(cam.pos.length()<limit)cam.pos=cam.pos.unit()*limit;
-            if(id==4)for(auto [center,radius]:{std::pair{V{.1,-.53,-1.},.875},std::pair{V{-1.36,-.05,-.68},.09}}){
+            double throttle=velocity*(key(VK_SHIFT)?5:1);
+            if(id<2)moveCloudCamera(cam,drift,request,throttle,dt);
+            else{
+                drift=drift+(request.unit()*(speed[id]*throttle)-drift)*(1-exp(-6*dt));
+                cam.pos=cam.pos+drift*dt;
+            }
+            if(id==3 && cam.pos.length()<1.55)cam.pos=cam.pos.unit()*1.55;
+            if(id==4)for(auto [center,radius]:{std::pair{planet,.875},std::pair{V{-1.36,-.05,-.68},.09}}){
                 V diff=cam.pos-center;
                 if(diff.length()<radius)cam.pos=center+diff.unit()*radius;
             }
         }else{
             if(!paused)phase+=dt*opt.rate/duration[id];
             if(phase>=1){
-                anim=overlap+(phase-1)*duration[id];id=(id+1)%5;phase=anim/duration[id];
+                anim=overlapAfter(id)+(phase-1)*duration[id];id=(id+1)%5;phase=anim/duration[id];
             }
             cam=flight(id,phase);
         }
         wheel=0;
-        double blend=manual?0.:ease(1.-(1.-phase)*duration[id]/overlap);
+        double overlap=overlapAfter(id);
+        double blend=manual||overlap==0.?0.:ease(1.-(1.-phase)*duration[id]/overlap);
         double back=ease(returning);
         int rw=std::max(1,int(w*opt.scale)),rh=std::max(1,int(h*opt.scale));
         // Reuse only a genuinely stationary view. Accumulation is in linear light.
