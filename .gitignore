@@ -1,0 +1,18 @@
+# Local build products, live captures and offline renders
+/*.exe
+/*.o
+/captures/
+/out/
+
+# Keep only the before/after evidence referenced in ENGINE.md.
+/validation/**/*.png
+!/validation/points.png
+!/validation/v1/nebula0.png
+!/validation/v1/galaxy0.png
+!/validation/v1/hole1.png
+!/validation/v1/drift2.png
+!/validation/v2/nebula0.png
+!/validation/v2/star1.png
+!/validation/v2/drift2.png
+!/validation/v3/nebula0.png
+!/validation/v3/galaxy2.png

@@ -1,0 +1,209 @@
+#include "renderer.h"
+#include <chrono>
+#include <iomanip>
+
+using Clock=std::chrono::steady_clock;
+double elapsed(Clock::time_point t){return std::chrono::duration<double>(Clock::now()-t).count();}
+int wheel=0;
+LRESULT CALLBACK windowProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){
+    if(msg==WM_CLOSE){PostQuitMessage(0);return 0;}
+    if(msg==WM_MOUSEWHEEL){wheel+=GET_WHEEL_DELTA_WPARAM(w)/120;return 0;}
+    if(msg==WM_SETCURSOR && LOWORD(l)==HTCLIENT){SetCursor(nullptr);return TRUE;}
+    return DefWindowProc(hwnd,msg,w,l);
+}
+struct Options:Settings {
+    int width=1920,height=1080,samples=1,benchmark=0,id=0,frames=0;
+    double phase=0,rate=1,scale=1;
+    string output;
+    bool window=false,all=false;
+    Options(int argc,char** argv){
+        for(int i=1;i<argc;i++){
+            string k=argv[i];
+            auto next=[&](){if(++i>=argc) throw runtime_error("Missing value for "+k);return string(argv[i]);};
+            if(k=="--width") width=stoi(next());
+            else if(k=="--height")height=stoi(next());
+            else if(k=="--scene")id=stoi(next())-1;
+            else if(k=="--phase")phase=stod(next());
+            else if(k=="--quality")quality=stoi(next());
+            else if(k=="--samples")samples=stoi(next());
+            else if(k=="--seed")seed=stoi(next());
+            else if(k=="--morph")morph=stoi(next());
+            else if(k=="--stellar")stellar=stoi(next());
+            else if(k=="--ev")ev=stod(next());
+            else if(k=="--rate")rate=stod(next());
+            else if(k=="--scale")scale=stod(next());
+            else if(k=="--bench")benchmark=stoi(next());
+            else if(k=="--frames")frames=stoi(next());
+            else if(k=="--capture")output=next();
+            else if(k=="--all")all=true;
+            else if(k=="--window")window=true;
+            else throw runtime_error("Unknown argument "+k+"; see README.md");
+        }
+        if(width<64||height<64||width>8192||height>8192||samples<1||samples>4096||
+           benchmark<0||frames<0||id<0||id>=5||quality<0||quality>2||morph<0||morph>3||
+           stellar<0||stellar>2||!(phase>=0&&phase<=1&&rate>0&&rate<=100&&scale>=.25&&scale<=2&&abs(ev)<=12))
+            throw runtime_error("Argument out of range; see README.md");
+    }
+};
+void offline(Renderer& r,Options& opt){
+    r.resize(opt.width,opt.height);
+    auto frame=[&](int id,double t,int n){
+        r.begin();
+        for(int i=0;i<n;i++) r.sample(id,flight(id,t),duration[id]*t,i,1./n,opt);
+        r.finish(opt.ev);
+    };
+    if(opt.benchmark){
+        int n=opt.quality==2?2:1;
+        std::cout<<opt.width<<'x'<<opt.height<<" quality "<<opt.quality<<" spp "<<n<<" frames "<<opt.benchmark<<'\n';
+        for(int j=0;j<5;j++){
+            for(int i=0;i<8;i++) frame(j,.35+i*.01,n);
+            glFinish();
+            std::vector<double> times;
+            double total=0;
+            for(int i=0;i<opt.benchmark;i++){
+                auto start=Clock::now();
+                frame(j,(i+.5)/opt.benchmark,n);glFinish();
+                times.push_back(1000*elapsed(start));total+=times.back();
+            }
+            std::sort(times.begin(),times.end());
+            std::cout<<names[j]<<" mean "<<total/times.size()<<" ms p95 "<<times[int(.95*times.size())]
+                     <<" ms "<<1000*times.size()/total<<" fps"<<std::endl;
+        }
+    }else if(opt.all){
+        for(int j=0;j<5;j++) for(int i=0;i<3;i++){
+            frame(j,.14+.36*i,opt.samples);
+            r.save(fs::path(opt.output)/(names[j]+std::to_string(i)+".png"));
+        }
+    }else{
+        frame(opt.id,opt.phase,opt.samples);r.save(opt.output);
+    }
+}
+void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
+    int id=opt.id,history=0;
+    double phase=opt.phase,anim=phase*duration[id],velocity=1,returning=0;
+    Camera cam=flight(id,phase);
+    Camera saved=cam;
+    bool manual=false,paused=false;
+    bool held[256]={};
+    V drift;
+    auto last=Clock::now();
+    ShowWindow(hwnd,SW_SHOW);SetForegroundWindow(hwnd);
+    auto key=[](int code){return (GetAsyncKeyState(code)&0x8000)!=0;};
+    auto tap=[&](int code){
+        bool down=key(code),edge=down&&!held[code];
+        held[code]=down;return edge;
+    };
+    while(true){
+        MSG msg;
+        while(PeekMessage(&msg,nullptr,0,0,PM_REMOVE)){
+            if(msg.message==WM_QUIT)return;
+            TranslateMessage(&msg);DispatchMessage(&msg);
+        }
+        if((GetForegroundWindow()!=hwnd&&!opt.frames)||IsIconic(hwnd)){WaitMessage();last=Clock::now();continue;}
+        double dt=std::min(.075,elapsed(last));last=Clock::now();
+        if(key(VK_ESCAPE))return;
+        int oldID=id,oldQuality=opt.quality,oldMorph=opt.morph,oldStellar=opt.stellar;
+        bool wasManual=manual,wasPaused=paused,wasReturning=returning>0.;
+        for(int i=0;i<5;i++) if(tap('1'+i)){
+            id=i;anim=phase=returning=0;manual=false;drift={};cam=flight(id,phase);history=0;
+        }
+        if(tap(VK_SPACE))paused=!paused;
+        if(tap('M')){
+            manual=!manual;drift={};saved=cam;returning=manual?0.:1.;
+            RECT rc;GetClientRect(hwnd,&rc);POINT pt{rc.right/2,rc.bottom/2};ClientToScreen(hwnd,&pt);SetCursorPos(pt.x,pt.y);
+        }
+        if(tap('G'))opt.morph=(opt.morph+1)%4;
+        if(tap('T'))opt.stellar=(opt.stellar+1)%3;
+        if(tap('Q'))opt.quality=(opt.quality+1)%3;
+        if(tap(VK_OEM_PLUS))opt.ev=std::min(8.,opt.ev+.25);
+        if(tap(VK_OEM_MINUS))opt.ev=std::max(-8.,opt.ev-.25);
+        if(tap(VK_OEM_4))opt.rate=std::max(.125,opt.rate/2);
+        if(tap(VK_OEM_6))opt.rate=std::min(16.,opt.rate*2);
+        bool still=tap(VK_F12);
+        RECT rect;GetClientRect(hwnd,&rect);
+        int w=rect.right,h=rect.bottom;
+        if(!w||!h)continue;
+        if(!paused)anim+=dt*opt.rate;
+        constexpr double overlap=3.6;
+        if(returning>0.){
+            returning=std::max(0.,returning-dt/1.6);
+            cam=flight(id,phase);
+        }else if(manual){
+            POINT pt{w/2,h/2},cursor;ClientToScreen(hwnd,&pt);GetCursorPos(&cursor);
+            cam.turn((cursor.x-pt.x)*.0015,(pt.y-cursor.y)*.0015);
+            SetCursorPos(pt.x,pt.y);
+            velocity=std::clamp(velocity*pow(1.35,wheel),.005,100.);
+            V request=cam.front*(key('W')-key('S'))+cam.right*(key('D')-key('A'))+cam.up*(key('E')-key('C'));
+            double v=velocity*speed[id]*(key(VK_SHIFT)?5:1);
+            drift=drift+(request.unit()*v-drift)*(1-exp(-6*dt));
+            cam.pos=cam.pos+drift*dt;
+            double limit=id==0?1.015:id==3?1.55:0.;
+            if(cam.pos.length()<limit)cam.pos=cam.pos.unit()*limit;
+            if(id==4)for(auto [center,radius]:{std::pair{V{.1,-.53,-1.},.875},std::pair{V{-1.36,-.05,-.68},.09}}){
+                V diff=cam.pos-center;
+                if(diff.length()<radius)cam.pos=center+diff.unit()*radius;
+            }
+        }else{
+            if(!paused)phase+=dt*opt.rate/duration[id];
+            if(phase>=1){
+                anim=overlap+(phase-1)*duration[id];id=(id+1)%5;phase=anim/duration[id];
+            }
+            cam=flight(id,phase);
+        }
+        wheel=0;
+        double blend=manual?0.:ease(1.-(1.-phase)*duration[id]/overlap);
+        double back=ease(returning);
+        int rw=std::max(1,int(w*opt.scale)),rh=std::max(1,int(h*opt.scale));
+        // Reuse only a genuinely stationary view. Accumulation is in linear light.
+        if(!paused||manual||returning>0.||wasReturning||wasManual||!wasPaused||oldID!=id||
+           oldMorph!=opt.morph||oldStellar!=opt.stellar||oldQuality!=opt.quality||rw!=r.w||rh!=r.h)
+            history=0;
+        r.resize(rw,rh);
+        if(history==0)r.begin();
+        else glViewport(0,0,rw,rh);
+        int n=std::min(64-history,still?16:(opt.quality==2?2:1));
+        for(int i=history;i<history+n;i++){
+            if(back>0)r.sample(id,saved,anim,i,back,opt);
+            r.sample(id,cam,anim,i,(1.-blend)*(1.-back),opt);
+            if(blend>0){
+                int next=(id+1)%5;
+                double time=overlap-(1-phase)*duration[id];
+                r.sample(next,flight(next,time/duration[next]),time,i,blend*(1.-back),opt);
+            }
+        }
+        history+=n;
+        double ev=opt.ev-std::log2(double(history));
+        if(still){
+            r.finish(ev);
+            r.save(fs::path("captures")/(names[id]+std::to_string(GetTickCount64())+".png"));
+        }
+        r.finish(ev,w,h);
+        if(!SwapBuffers(dc))throw runtime_error("Presentation failed");
+        if(opt.frames>0 && --opt.frames==0)return;
+    }
+}
+int main(int argc,char** argv)try{
+    Options opt(argc,argv);
+    bool batch=!opt.output.empty()||opt.benchmark;
+    SetProcessDPIAware();
+    WNDCLASS wc{};wc.style=CS_OWNDC;wc.lpfnWndProc=windowProc;wc.hInstance=GetModuleHandle(nullptr);
+    wc.lpszClassName="VoyageGL";RegisterClass(&wc);
+    HWND hwnd=CreateWindow(wc.lpszClassName,"Voyage",opt.window?WS_OVERLAPPEDWINDOW:WS_POPUP,0,0,
+        batch?64:opt.window?opt.width:GetSystemMetrics(SM_CXSCREEN),
+        batch?64:opt.window?opt.height:GetSystemMetrics(SM_CYSCREEN),0,0,wc.hInstance,0);
+    HDC dc=GetDC(hwnd);
+    PIXELFORMATDESCRIPTOR p{};p.nSize=sizeof p;p.nVersion=1;p.iPixelType=PFD_TYPE_RGBA;
+    p.dwFlags=PFD_DRAW_TO_WINDOW|PFD_SUPPORT_OPENGL|PFD_DOUBLEBUFFER;p.cColorBits=32;
+    if(!SetPixelFormat(dc,ChoosePixelFormat(dc,&p),&p)||!wglMakeCurrent(dc,wglCreateContext(dc)))
+        throw runtime_error("Cannot start OpenGL");
+    std::cout<<glGetString(GL_RENDERER)<<" | "<<glGetString(GL_VERSION)<<std::endl;
+    if(auto interval=reinterpret_cast<BOOL(WINAPI*)(int)>(wglGetProcAddress("wglSwapIntervalEXT")))interval(batch?0:1);
+    ULONG_PTR token;Gdiplus::GdiplusStartupInput in;
+    Gdiplus::GdiplusStartup(&token,&in,nullptr);
+    Renderer renderer(opt.seed);
+    if(batch)offline(renderer,opt);else play(hwnd,dc,renderer,opt);
+    Gdiplus::GdiplusShutdown(token);
+    return 0;
+}catch(const std::exception& err){
+    std::cerr<<err.what()<<std::endl;return 1;
+}

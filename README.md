@@ -1,0 +1,55 @@
+# Voyage
+
+Voyage is a native Windows x64 procedural space flight. Open **Voyage.exe** in this folder for borderless fullscreen playback on the primary display. No asset download, browser, login, audio, or overlay. Keep `shaders/` beside the executable and launch with this directory as the working directory. All scene content is generated locally, including the stars.
+
+![Six GPU renders](stills/preview.jpg)
+
+Full-size frames: [photosphere](stills/photosphere.png) · [cavity](stills/cavity.png) · [spiral](stills/spiral.png) · [arm crossing](stills/crossing.png) · [shadow](stills/shadow.png) · [drift](stills/drift.png).
+
+## Start
+
+Use an up-to-date graphics driver supporting **OpenGL 4.5 compatibility**, including compute shaders and floating-point render targets. Tested with an RTX 4090 on Windows. No SDK required to run. A 4K screen has four times the pixel work of 1080p; try `--scale 0.5` at 4K if playback slows during the galaxy or nebula. If the program exits immediately, launch from PowerShell to see driver/shader errors.
+
+```powershell
+.\Voyage.exe
+.\Voyage.exe --window --width 1280 --height 720 --scene 4 --phase 0.42
+.\Voyage.exe --quality 0 --scale 0.75
+```
+
+To rebuild, install a recent x86-64 MinGW-w64 GCC with `g++` on PATH (tested with WinLibs GCC 15.2 UCRT). Run `.\build.cmd` from PowerShell or Command Prompt. Shaders are loaded at startup, so edits to GLSL only require a restart.
+
+## Flight controls
+
+The five shots play in order, then loop. Each runs for 35–56 seconds with 3.6-second overlapping dissolves, about 3 minutes 33 seconds per cycle. These are separately scaled environments, **not** one continuous astronomical coordinate map. `M` frees the camera within the current environment.
+
+- **1–5:** restart at the star, nebula, galaxy, black hole or interstellar drift.
+- **M:** enter free flight at the current pose; press again to dissolve back to the flight path.
+- **Mouse:** look around in free flight. **W/S**, **A/D**, **E/C** move forward/back, left/right, up/down. **Wheel** adjusts speed; **Shift** gives a 5× boost.
+- **Space:** pause / resume. Stationary automatic views progressively refine to 64 samples. Free flight can still move around frozen objects.
+- **[ / ]:** halve / double simulated time and tour speed. **− / +:** exposure in quarter stops.
+- **Q:** cycle High → Extreme → Fast. **G:** change galaxy morphology. **T:** change stellar temperature and activity.
+- **F12:** save a supersampled PNG in `captures/` at internal render resolution. **Esc:** exit.
+
+## Settings and offline rendering
+
+All options are optional. The first frame of the tour is a warm stellar encounter. Decimal arguments use a period.
+
+- `--scene 1..5`, `--phase 0..1` select a shot and normalized point within it. Captures render only that shot, without transitions.
+- `--quality 0|1|2`: Fast, High (default), Extreme. Extreme renders two jittered samples per live frame; offline `--samples` sets the exact count instead.
+- `--seed 31` selects deterministic noise and star identities. `--ev 0` offsets exposure (−12 to 12). `--rate 1` sets live clock speed.
+- `--morph 0|1|2|3`: spiral, elliptical, barred spiral or irregular. `--stellar 0|1|2`: enhanced gold, cool red or hot blue-white. These are artistic spectral presets, not evolutionary models.
+- `--width 1920 --height 1080` sets PNG/benchmark size or outer window size with `--window`. Each dimension must be 64–8192. `--scale 0.25..2` changes the live internal resolution multiplier (default 1).
+- `--capture path.png` renders offscreen and exits; `--samples 1..4096` accumulates independent subpixel and ray-step offsets at one instant. With `--all`, supply a directory instead; renders phases 0.14, 0.50 and 0.86 for every shot. Existing files at those paths are replaced.
+- `--bench N` measures N frames per scene without presentation. `--frames N` stops live playback after N presented frames.
+
+```powershell
+.\Voyage.exe --scene 4 --phase 0.57 --quality 2 --width 3840 --height 2160 --samples 32 --capture out/shadow.png
+.\Voyage.exe --all --samples 4 --width 960 --height 540 --capture out/review
+.\stills.ps1
+.\verify.ps1
+.\Voyage.exe --bench 100 --quality 1
+```
+
+`stills.ps1` reproduces the six 1080p PNGs. `verify.ps1` checks distinct nonblank frames, repeatability, seed variation and morphology on the local GPU. Both scripts require PowerShell with local script execution enabled. No script is necessary for playback.
+
+Read the [renderer notes, validation and performance](ENGINE.md) for the actual implementation. The separate [literature review](reports/Rendering%20astronomical%20journeys.md) describes research and potential future work, **not** a specification of shipped features.

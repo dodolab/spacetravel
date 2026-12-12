@@ -1,0 +1,10 @@
+layout(local_size_x=4,local_size_y=4,local_size_z=4) in;
+layout(rgba8,binding=0) writeonly uniform image3D field;
+uniform int seed;
+void main(){
+    uvec3 p=gl_GlobalInvocationID;
+    uvec4 h=(p.x+128u*p.y+16384u*p.z+uint(seed)*5381u)^uvec4(0,731313,8959732,4421523);
+    h=(h^(h>>16u))*0x7feb352du;
+    h=(h^(h>>15u))*0x846ca68bu;
+    imageStore(field,ivec3(p),vec4(h^(h>>16u))/4294967295.);
+}
