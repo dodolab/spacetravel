@@ -8,6 +8,8 @@ Full-size frames: [photosphere](stills/photosphere.png) · [stellar departure](s
 
 ## Start
 
+**New checkout?** Build first with `.\build.cmd` (requirements below). The executable is a local build product. See the [flight and photography guide](docs/FLIGHT_GUIDE.md) for a guided manual approach, sample camera positions, capture settings and troubleshooting.
+
 Use an up-to-date graphics driver supporting **OpenGL 4.5 compatibility**, including compute shaders and floating-point render targets. Tested with an RTX 4090 on Windows. No SDK required to run. A 4K screen has four times the pixel work of 1080p; try `--scale 0.5` at 4K if playback slows during the galaxy or nebula. If the program exits immediately, launch from PowerShell to see driver/shader errors.
 
 ```powershell
