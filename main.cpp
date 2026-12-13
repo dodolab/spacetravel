@@ -1,20 +1,25 @@
-#include "renderer.h"
+#include "gui.h"
 #include <chrono>
 #include <iomanip>
 
 using Clock=std::chrono::steady_clock;
 double elapsed(Clock::time_point t){return std::chrono::duration<double>(Clock::now()-t).count();}
 int wheel=0;
+gui::Overlay panel;
 LRESULT CALLBACK windowProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){
     if(msg==WM_CLOSE){PostQuitMessage(0);return 0;}
+    if(panel.mouse(hwnd,msg,l))return 0;
     if(msg==WM_MOUSEWHEEL){wheel+=GET_WHEEL_DELTA_WPARAM(w)/120;return 0;}
-    if(msg==WM_SETCURSOR && LOWORD(l)==HTCLIENT){SetCursor(nullptr);return TRUE;}
+    if(msg==WM_SETCURSOR && LOWORD(l)==HTCLIENT){
+        SetCursor(panel.open?LoadCursor(nullptr,IDC_ARROW):nullptr);
+        return TRUE;
+    }
     return DefWindowProc(hwnd,msg,w,l);
 }
 struct Options:Settings {
     int width=1920,height=1080,samples=1,benchmark=0,id=0,frames=0;
     double phase=0,rate=1,scale=1;
-    string output;
+    string output,preview;
     bool window=false,all=false;
     Options(int argc,char** argv){
         for(int i=1;i<argc;i++){
@@ -35,16 +40,23 @@ struct Options:Settings {
             else if(k=="--bench")benchmark=stoi(next());
             else if(k=="--frames")frames=stoi(next());
             else if(k=="--capture")output=next();
+            else if(k=="--preview-ui" && gui::Overlay::enabled)preview=next();
             else if(k=="--all")all=true;
             else if(k=="--window")window=true;
             else throw runtime_error("Unknown argument "+k+"; see README.md");
         }
+        if(!preview.empty() && (output.empty()||all||benchmark||(preview!="flight"&&preview!="keys")))
+            throw runtime_error("Use --preview-ui flight|keys with a single --capture image");
         if(width<64||height<64||width>8192||height>8192||samples<1||samples>4096||
            benchmark<0||frames<0||id<0||id>=5||quality<0||quality>2||morph<0||morph>3||
            stellar<0||stellar>2||!(phase>=0&&phase<=1&&rate>0&&rate<=100&&scale>=.25&&scale<=2&&abs(ev)<=12))
             throw runtime_error("Argument out of range; see README.md");
     }
 };
+gui::View panelView(const Options& opt,int id,double phase,bool manual=false,bool paused=false){
+    return {id,int(std::round(phase*gui::trackWidth)),opt.quality,opt.morph,opt.stellar,
+            opt.rate,opt.ev,manual,paused};
+}
 void offline(Renderer& r,Options& opt){
     r.resize(opt.width,opt.height);
     auto frame=[&](int id,double t,int n){
@@ -75,7 +87,12 @@ void offline(Renderer& r,Options& opt){
             r.save(fs::path(opt.output)/(names[j]+std::to_string(i)+".png"));
         }
     }else{
-        frame(opt.id,opt.phase,opt.samples);r.save(opt.output);
+        frame(opt.id,opt.phase,opt.samples);
+        if(!opt.preview.empty()){
+            panel.help=opt.preview=="keys";
+            panel.draw(r,r.w,r.h,1.f,{-1,-1},panelView(opt,opt.id,opt.phase));
+        }
+        r.save(opt.output);
     }
 }
 void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
@@ -83,7 +100,8 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
     double phase=opt.phase,anim=phase*duration[id],velocity=1,returning=0;
     Camera cam=flight(id,phase);
     Camera saved=cam;
-    bool manual=false,paused=false;
+    bool manual=false,paused=false,regainedFocus=false;
+    const float dpi=GetDeviceCaps(dc,LOGPIXELSX)/96.f;
     bool held[256]={};
     V drift;
     auto last=Clock::now();
@@ -99,31 +117,56 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
             if(msg.message==WM_QUIT)return;
             TranslateMessage(&msg);DispatchMessage(&msg);
         }
-        if((GetForegroundWindow()!=hwnd&&!opt.frames)||IsIconic(hwnd)){WaitMessage();last=Clock::now();continue;}
+        if((GetForegroundWindow()!=hwnd&&!opt.frames)||IsIconic(hwnd)){
+            regainedFocus=true;
+            WaitMessage();last=Clock::now();continue;
+        }
         double dt=std::min(.075,elapsed(last));last=Clock::now();
-        if(key(VK_ESCAPE))return;
+        int command=panel.command;
+        panel.command=0;
+        auto action=[&](int code){return tap(code)||code==command;};
+        bool wasOpen=panel.open;
+        if(action(VK_ESCAPE)){
+            if(!panel.help)return;
+            panel.toggle(true);
+        }
+        if(gui::Overlay::enabled){
+            if(action(VK_F1))panel.toggle(true);
+            if(action(VK_TAB))panel.toggle(false);
+        }
         int oldID=id,oldQuality=opt.quality,oldMorph=opt.morph,oldStellar=opt.stellar;
         bool wasManual=manual,wasPaused=paused,wasReturning=returning>0.;
-        for(int i=0;i<5;i++) if(tap('1'+i)){
+        for(int i=0;i<5;i++) if(action('1'+i)){
             id=i;anim=phase=returning=0;manual=false;drift={};cam=flight(id,phase);history=0;
         }
-        if(tap(VK_SPACE))paused=!paused;
-        if(tap('M')){
+        if(action(VK_SPACE))paused=!paused;
+        if(action('M')){
             manual=!manual;drift={};saved=cam;returning=manual?0.:1.;
-            RECT rc;GetClientRect(hwnd,&rc);POINT pt{rc.right/2,rc.bottom/2};ClientToScreen(hwnd,&pt);SetCursorPos(pt.x,pt.y);
+            panel.setManual(manual);
         }
-        if(tap('G'))opt.morph=(opt.morph+1)%4;
-        if(tap('T'))opt.stellar=(opt.stellar+1)%3;
-        if(tap('Q'))opt.quality=(opt.quality+1)%3;
-        if(tap(VK_OEM_PLUS))opt.ev=std::min(8.,opt.ev+.25);
-        if(tap(VK_OEM_MINUS))opt.ev=std::max(-8.,opt.ev-.25);
-        if(tap(VK_OEM_4))opt.rate=std::max(.125,opt.rate/2);
-        if(tap(VK_OEM_6))opt.rate=std::min(16.,opt.rate*2);
-        bool still=tap(VK_F12);
+        bool seeking=panel.seekTo>=0.||panel.dragging;
+        if(panel.seekTo>=0.){
+            phase=std::min(.999999,panel.seekTo);panel.seekTo=-1.;
+            anim=phase*duration[id];manual=false;drift={};returning=0.;history=0;
+        }
+        if(wasOpen!=panel.open){
+            SetCursor(panel.open?LoadCursor(nullptr,IDC_ARROW):nullptr);
+            if(!panel.open)panel.hintUntil=GetTickCount64()+3500;
+        }
+        bool recenter=!wasManual||wasOpen!=panel.open||regainedFocus;
+        regainedFocus=false;
+        if(action('G'))opt.morph=(opt.morph+1)%4;
+        if(action('T'))opt.stellar=(opt.stellar+1)%3;
+        if(action('Q'))opt.quality=(opt.quality+1)%3;
+        if(action(VK_OEM_PLUS))opt.ev=std::min(8.,opt.ev+.25);
+        if(action(VK_OEM_MINUS))opt.ev=std::max(-8.,opt.ev-.25);
+        if(action(VK_OEM_4))opt.rate=std::max(.125,opt.rate/2);
+        if(action(VK_OEM_6))opt.rate=std::min(16.,opt.rate*2);
+        bool still=action(VK_F12);
         RECT rect;GetClientRect(hwnd,&rect);
         int w=rect.right,h=rect.bottom;
         if(!w||!h)continue;
-        if(!paused)anim+=dt*opt.rate;
+        if(!paused&&!seeking)anim+=dt*opt.rate;
         if(returning>0.){
             returning=std::max(0.,returning-dt/1.6);
             cam=flight(id,phase);
@@ -131,8 +174,8 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
             POINT pt{w/2,h/2},cursor;ClientToScreen(hwnd,&pt);GetCursorPos(&cursor);
             if(id<3 && key('H'))cam.focus(host,dt);
             else if(key('F'))cam.focus(focusTarget(id),dt);
-            else cam.turn((cursor.x-pt.x)*.0015,(pt.y-cursor.y)*.0015);
-            SetCursorPos(pt.x,pt.y);
+            else if(!panel.open&&!recenter)cam.turn((cursor.x-pt.x)*.0015,(pt.y-cursor.y)*.0015);
+            if(!panel.open)SetCursorPos(pt.x,pt.y);
             velocity=std::clamp(velocity*pow(1.35,wheel),.005,100.);
             V request=cam.front*(key('W')-key('S'))+cam.right*(key('D')-key('A'))+cam.up*(key('E')-key('C'));
             double throttle=velocity*(key(VK_SHIFT)?5:1);
@@ -147,7 +190,7 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
                 if(diff.length()<radius)cam.pos=center+diff.unit()*radius;
             }
         }else{
-            if(!paused)phase+=dt*opt.rate/duration[id];
+            if(!paused&&!seeking)phase+=dt*opt.rate/duration[id];
             if(phase>=1){
                 anim=overlapAfter(id)+(phase-1)*duration[id];id=(id+1)%5;phase=anim/duration[id];
             }
@@ -180,8 +223,13 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
         if(still){
             r.finish(ev);
             r.save(fs::path("captures")/(names[id]+std::to_string(GetTickCount64())+".png"));
+            panel.savedUntil=GetTickCount64()+1800;
         }
         r.finish(ev,w,h);
+        if(gui::Overlay::enabled){
+            POINT pointer;GetCursorPos(&pointer);ScreenToClient(hwnd,&pointer);
+            panel.draw(r,w,h,dpi,pointer,panelView(opt,id,phase,manual,paused));
+        }
         if(!SwapBuffers(dc))throw runtime_error("Presentation failed");
         if(opt.frames>0 && --opt.frames==0)return;
     }
@@ -192,7 +240,8 @@ int main(int argc,char** argv)try{
     SetProcessDPIAware();
     WNDCLASS wc{};wc.style=CS_OWNDC;wc.lpfnWndProc=windowProc;wc.hInstance=GetModuleHandle(nullptr);
     wc.lpszClassName="VoyageGL";RegisterClass(&wc);
-    HWND hwnd=CreateWindow(wc.lpszClassName,"Voyage",opt.window?WS_OVERLAPPEDWINDOW:WS_POPUP,0,0,
+    HWND hwnd=CreateWindow(wc.lpszClassName,gui::Overlay::enabled?"Voyage - Flight controls":"Voyage",
+        opt.window?WS_OVERLAPPEDWINDOW:WS_POPUP,0,0,
         batch?64:opt.window?opt.width:GetSystemMetrics(SM_CXSCREEN),
         batch?64:opt.window?opt.height:GetSystemMetrics(SM_CYSCREEN),0,0,wc.hInstance,0);
     HDC dc=GetDC(hwnd);
@@ -209,5 +258,6 @@ int main(int argc,char** argv)try{
     Gdiplus::GdiplusShutdown(token);
     return 0;
 }catch(const std::exception& err){
+    if(gui::Overlay::enabled)MessageBoxA(nullptr,err.what(),"Voyage",MB_OK|MB_ICONERROR);
     std::cerr<<err.what()<<std::endl;return 1;
 }

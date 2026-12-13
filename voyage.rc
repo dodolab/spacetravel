@@ -1,0 +1,13 @@
+// The windowed-subsystem build carries its own shaders for standalone use.
+COMMON_GLSL RCDATA "shaders/common.glsl"
+SKY_GLSL RCDATA "shaders/sky.glsl"
+SOLAR_GLSL RCDATA "shaders/solar.glsl"
+VOLUME_GLSL RCDATA "shaders/volume.glsl"
+LENS_GLSL RCDATA "shaders/lens.glsl"
+NOISE_COMP RCDATA "shaders/noise.comp"
+SCREEN_VERT RCDATA "shaders/screen.vert"
+SCENE_FRAG RCDATA "shaders/scene.frag"
+STARS_VERT RCDATA "shaders/stars.vert"
+STARS_FRAG RCDATA "shaders/stars.frag"
+SUM_FRAG RCDATA "shaders/sum.frag"
+POST_FRAG RCDATA "shaders/post.frag"

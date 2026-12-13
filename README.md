@@ -1,6 +1,13 @@
 # Voyage
 
-Voyage is a native Windows x64 procedural space flight. Open **Voyage.exe** in this folder for borderless fullscreen playback on the primary display. No asset download, browser, login, audio, or overlay. Keep `shaders/` beside the executable and launch with this directory as the working directory. All scene content is generated locally, including the stars.
+Voyage is a native Windows x64 procedural space flight. Choose an executable:
+
+- **`voyage-gui.exe`** opens with clickable controls. Click **Key map** or press **F1** for help. **Tab** or a right-click hides and restores the panel. The GUI executable embeds all shaders and can be moved on its own.
+- **`Voyage.exe`** starts the same flight without overlays or a help panel. Keep `shaders/` beside it and launch from this directory. Use this build for console output and live shader development.
+
+Both start borderless fullscreen on the primary display. All scene content is generated locally. No image downloads, browser or login required.
+
+![Flight controls and keyboard reference](docs/panels.png)
 
 ![Six GPU renders](stills/preview.jpg)
 
@@ -18,11 +25,13 @@ Use an up-to-date graphics driver supporting **OpenGL 4.5 compatibility**, inclu
 .\Voyage.exe --quality 0 --scale 0.75
 ```
 
-To rebuild, install a recent x86-64 MinGW-w64 GCC with `g++` on PATH (tested with WinLibs GCC 15.2 UCRT). Run `.\build.cmd` from PowerShell or Command Prompt. Shaders are loaded at startup, so edits to GLSL only require a restart.
+To rebuild, install a recent x86-64 MinGW-w64 GCC with `g++` and `windres` on PATH (tested with WinLibs GCC 15.2 UCRT). Run `.\build.cmd` from PowerShell or Command Prompt for both builds. Run `.\build.cmd voyage-gui.exe` or `.\build.cmd Voyage.exe` for just one. Rebuild the GUI after changing GLSL. The HUD-free version reads shaders on startup, so it needs only a restart for GLSL edits.
 
 If Windows has the previous binary open, build and run a second copy with `.\build.cmd Voyage-Galaxy.exe` and `.\Voyage-Galaxy.exe --scene 2 --phase 0.60`. Use `-Executable .\Voyage-Galaxy.exe` with either PowerShell script. After closing the older program, run `.\build.cmd` before using `Voyage.exe` again so its shader interface matches the current source.
 
 ## Flight controls
+
+In the GUI, click a destination to restart it or drag the timeline to jump to a particular view. Seeking leaves manual mode and respects pause. **Manual** releases the flight path and captures the mouse. Right-click to use the panel again. The **Capture** button and **F12** save the scene without controls. **Esc** closes an open key map before it exits the app.
 
 The five legs play in order, then loop in about 4 minutes 30 seconds. **The star, nebula and galaxy share one space.** The camera pulls back from the star, crosses its cloud, rises above the spiral arm and turns back toward the disk. Start at `--scene 1 --phase 0.64` for stellar departure or `--scene 2 --phase 0.60` for galactic ascent. The remaining three transitions use 3.6-second dissolves.
 
@@ -59,5 +68,7 @@ All options are optional. The first frame of the tour is a warm stellar encounte
 `stills.ps1` reproduces the eight 1080p PNGs; pass `-Only 'cavity','ascent'` to render a subset. `verify.ps1` checks distinct nonblank frames, repeatability, seed variation, morphology and identical endpoints at both continuous boundaries on the local GPU. Both scripts require PowerShell with local script execution enabled. No script is necessary for playback.
 
 For the CPU-only camera tests, run `g++ -std=c++20 -O2 -static tests/flight.cpp -o check-flight.exe` followed by `.\check-flight.exe`.
+
+For panel layout and interaction checks, run `g++ -std=c++20 -O2 -static tests/gui.cpp -o check-gui.exe -lgdiplus -lgdi32 -luser32` followed by `.\check-gui.exe`. After building both executables, run `.\tests\gui-captures.ps1` to render both panels from outside the shader folder and compare a clean GUI capture with the HUD-free version. To render documentation images with the controls intentionally included, add `--preview-ui flight` or `--preview-ui keys` to a single `--capture` using `voyage-gui.exe`.
 
 Read the [renderer notes, validation and performance](ENGINE.md) for the actual implementation. The separate [literature review](reports/Rendering%20astronomical%20journeys.md) describes research and potential future work, **not** a specification of shipped features.

@@ -59,9 +59,17 @@ struct GL {
     void set(const char* key,double v){Uniform1f(GetUniformLocation(current,key),float(v));}
     void set(const char* key,V v){Uniform3f(GetUniformLocation(current,key),v.x,v.y,v.z);}
     static string read(string file){
+#ifdef VOYAGE_GUI
+        std::replace(file.begin(),file.end(),'.','_');
+        HRSRC resource=FindResourceA(nullptr,file.c_str(),RT_RCDATA);
+        HGLOBAL data=resource?LoadResource(nullptr,resource):nullptr;
+        if(!data)throw runtime_error("Missing embedded shader: "+file);
+        return string(static_cast<const char*>(LockResource(data)),SizeofResource(nullptr,resource));
+#else
         std::ifstream f("shaders/"+file);
         if(!f) throw runtime_error("Cannot open shaders/"+file);
         return string(std::istreambuf_iterator<char>(f),{});
+#endif
     }
     GLuint program(string frag,string vert="screen.vert"){
         GLuint p=CreateProgram();

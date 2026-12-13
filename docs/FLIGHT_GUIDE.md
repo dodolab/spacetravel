@@ -1,6 +1,14 @@
 # Flying and photographing Voyage
 
-Run the examples in PowerShell from the directory containing `build.cmd`. A fresh Git checkout does not contain an executable. Install x86-64 MinGW-w64 GCC, then run `.\build.cmd` once. The shader files must remain in `shaders/`. No image in `stills/` or `validation/` is needed to run the renderer.
+Run the examples in PowerShell from the directory containing `build.cmd`. A fresh Git checkout does not contain an executable. Install x86-64 MinGW-w64 GCC and `windres`, then run `.\build.cmd` once. The HUD-free build needs `shaders/` at startup. The GUI embeds the shaders. No image in `stills/` or `validation/` is needed to run either renderer.
+
+## Use the controls without memorizing shortcuts
+
+Open `voyage-gui.exe`. **Flight** lets you select a destination, scrub through the current leg, pause the tour, enter manual flight or capture a clean PNG. The lower controls change quality, time rate, exposure, galaxy shape and star color. Galaxy and star settings are most visible on the first three legs.
+
+Click **Key map** to see the shortcuts. Click **Flight** to return. You can also press **F1** to switch between the two. Click **Hide** or click the sky for an unobstructed view; right-click to bring back the controls.
+
+In **Manual**, the mouse turns the camera. Right-click or press **F1** to free the pointer and read the controls. Movement keys still work while you read. Right-click again to resume mouse look, or choose **Auto tour** to return to the saved pose. Dragging the timeline instead takes you directly to that point in the automatic tour.
 
 ## A first flight in under a minute
 
@@ -20,7 +28,7 @@ To fly back:
 4. Hold **F+S** to retreat or **F+A/D** to move sideways while tracking. Release **F** to look elsewhere with the mouse.
 5. Press **M** to return to the saved tour position. If motion stays frozen, press **Space** to resume.
 
-**Space** freezes simulation time, not the manual camera. This makes it possible to inspect a particular prominence from several angles. **[** and **]** change the speed of the simulation; the wheel changes manual thrust instead. There is no HUD, so restarting the executable is the simplest way to restore all defaults.
+**Space** freezes simulation time, not the manual camera. This makes it possible to inspect a particular prominence from several angles. **[** and **]** change the speed of the simulation; the wheel changes manual thrust instead. Restarting the executable restores all defaults.
 
 ## From a cloud to the galaxy and back
 
