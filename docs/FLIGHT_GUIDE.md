@@ -1,6 +1,6 @@
 # Flying and photographing Voyage
 
-Run the examples in PowerShell from the directory containing `build.cmd`. A fresh Git checkout does not contain an executable. Install x86-64 MinGW-w64 GCC and `windres`, then run `.\build.cmd` once. The HUD-free build needs `shaders/` at startup. The GUI embeds the shaders. No image in `stills/` or `validation/` is needed to run either renderer.
+Run the examples in PowerShell from the directory containing `build.cmd`. A fresh Git checkout does not contain an executable. Install x86-64 MinGW-w64 GCC and `windres`, then run `.\build.cmd` once. Keep `shaders/` and `maps/` with the HUD-free build. The GUI embeds both. No image in `stills/` or `validation/` is needed to run either renderer.
 
 ## Use the controls without memorizing shortcuts
 
@@ -10,7 +10,19 @@ Click **Key map** to see the shortcuts. Click **Flight** to return. You can also
 
 In **Manual**, the mouse turns the camera. Right-click or press **F1** to free the pointer and read the controls. Movement keys still work while you read. Right-click again to resume mouse look, or choose **Auto tour** to return to the saved pose. Dragging the timeline instead takes you directly to that point in the automatic tour.
 
-## A first flight in under a minute
+## Three Solar System views
+
+Click **Solar System** or press **6**. Use **Inner** for Ceres, **Giants** for Io and Titan, or **Outer** for Pluto. Each group button starts its first encounter. Click a name to jump directly to that stop. **Page Up / Page Down** also work with the panel hidden. The lower panel shows the object's classification, parent for moons, and approximate radius.
+
+```powershell
+.\voyage-gui.exe --body Io --phase 0.34
+.\voyage-gui.exe --body Saturn --phase 0.31
+.\voyage-gui.exe --body Pluto --phase 1
+```
+
+The first view puts Io in front of Jupiter; the second shows Saturn's shadow crossing its rings. The third ends over Pluto's bright ice plains. Pause with **Space** and enter **Manual** to inspect the geometry without advancing surface rotation. Hold **F** while strafing to keep the chosen object in view. Hold **H** to locate the Sun. Flight speed scales with distance from the nearest surface, so increase the wheel setting for long transfers. Return to automatic flight with **M**.
+
+## A first deep space flight in under a minute
 
 ```powershell
 .\Voyage.exe --window --width 1280 --height 720 --scene 1 --phase 0.64

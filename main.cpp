@@ -27,7 +27,18 @@ struct Options:Settings {
             auto next=[&](){if(++i>=argc) throw runtime_error("Missing value for "+k);return string(argv[i]);};
             if(k=="--width") width=stoi(next());
             else if(k=="--height")height=stoi(next());
-            else if(k=="--scene")id=stoi(next())-1;
+            else if(k=="--scene"){
+                id=stoi(next())-1;
+                if(id<0||id>=countScenes)throw runtime_error("Expected --scene 1..5");
+            }
+            else if(k=="--solar")id=countScenes;
+            else if(k=="--body"){
+                string name=next();
+                int i=0;
+                while(i<sol::count&&_stricmp(name.c_str(),sol::worlds[i].name))++i;
+                if(i==sol::count)throw runtime_error("Unknown Solar System body: "+name);
+                id=countScenes+i;
+            }
             else if(k=="--phase")phase=stod(next());
             else if(k=="--quality")quality=stoi(next());
             else if(k=="--samples")samples=stoi(next());
@@ -48,7 +59,7 @@ struct Options:Settings {
         if(!preview.empty() && (output.empty()||all||benchmark||(preview!="flight"&&preview!="keys")))
             throw runtime_error("Use --preview-ui flight|keys with a single --capture image");
         if(width<64||height<64||width>8192||height>8192||samples<1||samples>4096||
-           benchmark<0||frames<0||id<0||id>=5||quality<0||quality>2||morph<0||morph>3||
+           benchmark<0||frames<0||quality<0||quality>2||morph<0||morph>3||
            stellar<0||stellar>2||!(phase>=0&&phase<=1&&rate>0&&rate<=100&&scale>=.25&&scale<=2&&abs(ev)<=12))
             throw runtime_error("Argument out of range; see README.md");
     }
@@ -59,15 +70,17 @@ gui::View panelView(const Options& opt,int id,double phase,bool manual=false,boo
 }
 void offline(Renderer& r,Options& opt){
     r.resize(opt.width,opt.height);
+    int first=opt.id<countScenes?0:countScenes;
+    int end=first?countScenes+sol::count:countScenes;
     auto frame=[&](int id,double t,int n){
         r.begin();
-        for(int i=0;i<n;i++) r.sample(id,flight(id,t),duration[id]*t,i,1./n,opt);
+        for(int i=0;i<n;i++)r.sample(id,pose(id,t),secondsFor(id)*t,i,1./n,opt);
         r.finish(opt.ev);
     };
     if(opt.benchmark){
         int n=opt.quality==2?2:1;
         std::cout<<opt.width<<'x'<<opt.height<<" quality "<<opt.quality<<" spp "<<n<<" frames "<<opt.benchmark<<'\n';
-        for(int j=0;j<5;j++){
+        for(int j=first;j<end;j++){
             for(int i=0;i<8;i++) frame(j,.35+i*.01,n);
             glFinish();
             std::vector<double> times;
@@ -78,13 +91,13 @@ void offline(Renderer& r,Options& opt){
                 times.push_back(1000*elapsed(start));total+=times.back();
             }
             std::sort(times.begin(),times.end());
-            std::cout<<names[j]<<" mean "<<total/times.size()<<" ms p95 "<<times[int(.95*times.size())]
+            std::cout<<shotName(j)<<" mean "<<total/times.size()<<" ms p95 "<<times[int(.95*times.size())]
                      <<" ms "<<1000*times.size()/total<<" fps"<<std::endl;
         }
     }else if(opt.all){
-        for(int j=0;j<5;j++) for(int i=0;i<3;i++){
-            frame(j,.14+.36*i,opt.samples);
-            r.save(fs::path(opt.output)/(names[j]+std::to_string(i)+".png"));
+        for(int j=first;j<end;j++) for(int i=0;i<3;i++){
+            frame(j,first?.08+.26*i:.14+.36*i,opt.samples);
+            r.save(fs::path(opt.output)/(shotName(j)+std::to_string(i)+".png"));
         }
     }else{
         frame(opt.id,opt.phase,opt.samples);
@@ -97,8 +110,8 @@ void offline(Renderer& r,Options& opt){
 }
 void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
     int id=opt.id,history=0;
-    double phase=opt.phase,anim=phase*duration[id],velocity=1,returning=0;
-    Camera cam=flight(id,phase);
+    double phase=opt.phase,anim=phase*secondsFor(id),velocity=1,returning=0;
+    Camera cam=pose(id,phase);
     Camera saved=cam;
     bool manual=false,paused=false,regainedFocus=false;
     const float dpi=GetDeviceCaps(dc,LOGPIXELSX)/96.f;
@@ -136,8 +149,14 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
         }
         int oldID=id,oldQuality=opt.quality,oldMorph=opt.morph,oldStellar=opt.stellar;
         bool wasManual=manual,wasPaused=paused,wasReturning=returning>0.;
-        for(int i=0;i<5;i++) if(action('1'+i)){
-            id=i;anim=phase=returning=0;manual=false;drift={};cam=flight(id,phase);history=0;
+        int jump=-1;
+        for(int i=0;i<=countScenes;i++)if(action('1'+i))jump=i;
+        if(command>=gui::selectBody && command<gui::selectBody+sol::count)
+            jump=countScenes+command-gui::selectBody;
+        int step=int(action(VK_NEXT))-int(action(VK_PRIOR));
+        if(step&&id>=countScenes)jump=countScenes+(id-countScenes+step+sol::count)%sol::count;
+        if(jump>=0){
+            id=jump;anim=phase=returning=0;manual=false;drift={};cam=pose(id,phase);history=0;
         }
         if(action(VK_SPACE))paused=!paused;
         if(action('M')){
@@ -147,7 +166,7 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
         bool seeking=panel.seekTo>=0.||panel.dragging;
         if(panel.seekTo>=0.){
             phase=std::min(.999999,panel.seekTo);panel.seekTo=-1.;
-            anim=phase*duration[id];manual=false;drift={};returning=0.;history=0;
+            anim=phase*secondsFor(id);manual=false;drift={};returning=0.;history=0;
         }
         if(wasOpen!=panel.open){
             SetCursor(panel.open?LoadCursor(nullptr,IDC_ARROW):nullptr);
@@ -169,17 +188,19 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
         if(!paused&&!seeking)anim+=dt*opt.rate;
         if(returning>0.){
             returning=std::max(0.,returning-dt/1.6);
-            cam=flight(id,phase);
+            cam=pose(id,phase);
         }else if(manual){
             POINT pt{w/2,h/2},cursor;ClientToScreen(hwnd,&pt);GetCursorPos(&cursor);
-            if(id<3 && key('H'))cam.focus(host,dt);
-            else if(key('F'))cam.focus(focusTarget(id),dt);
+            if(id>=countScenes&&key('H'))cam.focus({},dt);
+            else if(id<3 && key('H'))cam.focus(host,dt);
+            else if(key('F'))cam.focus(id>=countScenes?sol::center(id-countScenes):focusTarget(id),dt);
             else if(!panel.open&&!recenter)cam.turn((cursor.x-pt.x)*.0015,(pt.y-cursor.y)*.0015);
             if(!panel.open)SetCursorPos(pt.x,pt.y);
             velocity=std::clamp(velocity*pow(1.35,wheel),.005,100.);
             V request=cam.front*(key('W')-key('S'))+cam.right*(key('D')-key('A'))+cam.up*(key('E')-key('C'));
             double throttle=velocity*(key(VK_SHIFT)?5:1);
             if(id<3)moveCloudCamera(cam,drift,request,throttle,dt);
+            else if(id>=countScenes)sol::move(cam,drift,request,throttle,dt);
             else{
                 drift=drift+(request.unit()*(speed[id]*throttle)-drift)*(1-exp(-6*dt));
                 cam.pos=cam.pos+drift*dt;
@@ -190,14 +211,20 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
                 if(diff.length()<radius)cam.pos=center+diff.unit()*radius;
             }
         }else{
-            if(!paused&&!seeking)phase+=dt*opt.rate/duration[id];
-            if(phase>=1){
-                anim=overlapAfter(id)+(phase-1)*duration[id];id=(id+1)%5;phase=anim/duration[id];
+            if(!paused&&!seeking)phase+=dt*opt.rate/secondsFor(id);
+            if(phase>=1&&id>=countScenes){
+                if(id==countScenes+sol::Pluto)phase=1.;
+                else{
+                    anim=(phase-1)*secondsFor(id);
+                    phase=anim/secondsFor(++id);
+                }
+            }else if(phase>=1){
+                anim=overlapAfter(id)+(phase-1)*duration[id];id=(id+1)%countScenes;phase=anim/duration[id];
             }
-            cam=flight(id,phase);
+            cam=pose(id,phase);
         }
         wheel=0;
-        double overlap=overlapAfter(id);
+        double overlap=id<countScenes?overlapAfter(id):0.;
         double blend=manual||overlap==0.?0.:ease(1.-(1.-phase)*duration[id]/overlap);
         double back=ease(returning);
         int rw=std::max(1,int(w*opt.scale)),rh=std::max(1,int(h*opt.scale));
@@ -222,7 +249,7 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
         double ev=opt.ev-std::log2(double(history));
         if(still){
             r.finish(ev);
-            r.save(fs::path("captures")/(names[id]+std::to_string(GetTickCount64())+".png"));
+            r.save(fs::path("captures")/(shotName(id)+std::to_string(GetTickCount64())+".png"));
             panel.savedUntil=GetTickCount64()+1800;
         }
         r.finish(ev,w,h);

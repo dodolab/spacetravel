@@ -20,6 +20,20 @@ try {
     if ($hashes[0] -ne $hashes[1]) { throw 'GUI changed the clean capture' }
     if (($hashes | Sort-Object -Unique).Count -ne 3) { throw 'Missing or duplicate panel' }
     Write-Host 'Both panels rendered; clean capture identical to HUD-free build.'
+    # A transfer endpoint, its next start and the embedded render must agree.
+    foreach ($shot in 'Jupiter','Io') {
+        $phase = if ($shot -eq 'Io') { '0' } else { '1' }
+        .\Voyage.exe --body $shot --phase $phase --width 640 --height 360 --samples 2 --capture "$shots\$shot.png"
+        if ($LASTEXITCODE) { throw "Solar shot failed: $shot" }
+    }
+    $arguments = "--body io --width 640 --height 360 --samples 2 --capture `"$shots\embedded.png`""
+    $process = Start-Process -FilePath $gui -WorkingDirectory $shots -ArgumentList $arguments -PassThru -Wait
+    if ($process.ExitCode) { throw 'Embedded Solar System capture failed' }
+    $hashes = foreach ($name in 'Jupiter','Io','embedded') {
+        (Get-FileHash "$shots\$name.png").Hash
+    }
+    if (($hashes | Sort-Object -Unique).Count -ne 1) { throw 'Mismatch at Jupiter / Io boundary or embedded map' }
+    Write-Host 'Jupiter departure matches Io arrival and standalone GUI.'
 } finally {
     Pop-Location
 }

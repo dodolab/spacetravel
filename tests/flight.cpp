@@ -1,4 +1,4 @@
-#include "../flight.h"
+#include "../system.h"
 #include <cassert>
 #include <iostream>
 
@@ -64,5 +64,30 @@ int main(){
         }
         assert((c.pos-host).length()<stellarRadius*1.016);
     }
-    std::cout<<"Flight checks passed.\n";
+    for(int i=0;i<sol::count;i++){
+        int id=countScenes+i;
+        Camera prev=pose(id,0);
+        for(int j=1;j<=2000;j++){
+            Camera c=pose(id,j/2000.);
+            if(!(c.front.dot(prev.front)>.999))
+                std::cerr<<shotName(id)<<" "<<j<<" "<<c.front.dot(prev.front)<<std::endl;
+            assert(c.front.dot(prev.front)>.999);
+            assert(std::abs(c.front.dot(c.up))<1e-10);
+            for(int k=0;k<sol::count;k++)
+                assert((c.pos-sol::center(k)).length()>sol::worlds[k].radius);
+            prev=c;
+        }
+        if(i!=sol::Pluto){
+            Camera next=pose(id+1,0);
+            assert((prev.pos-next.pos).length()<1e-8);
+            assert((prev.up-next.up).length()<1e-8);
+        }
+        Camera c=pose(id,.31);
+        V drift;
+        for(int k=0;k<200;k++){
+            sol::move(c,drift,(sol::center(i)-c.pos).unit(),500.,.075);
+            assert((c.pos-sol::center(i)).length()>sol::worlds[i].radius);
+        }
+    }
+    std::cout<<"Flight checks passed. Solar tour: "<<sol::start(sol::count)<<" seconds.\n";
 }

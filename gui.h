@@ -7,7 +7,7 @@ using namespace Gdiplus;
 using std::wstring;
 
 // Mouse actions reuse the same virtual keys as the flight controls.
-constexpr int seek=256;
+constexpr int seek=256,selectBody=257;
 constexpr int width=328,height=620,trackX=20,trackWidth=288;
 constexpr ARGB ink=0xffeff5fa,muted=0xffa8b9c9,accent=0xff88e1d3,
                surface=0xff1b2836,hover=0xff304354,selected=0xff1b4146;
@@ -102,8 +102,26 @@ struct Painter {
         }
     }
     void controls(){
-        heading(L"DESTINATIONS",101);
-        for(int i=0;i<countScenes;++i){
+        bool solar=v.id>=countScenes;
+        button(solar?'1':0,{18,95,143,26},L"Deep space",!solar);
+        button('6',{167,95,143,26},L"Solar System   6",solar);
+        if(solar){
+            int n=v.id-countScenes;
+            auto label=[](int i){
+                string name=sol::worlds[i].name;
+                return wstring(name.begin(),name.end());
+            };
+            button(VK_PRIOR,{18,127,39,30},L"\u2039");
+            button(VK_NEXT,{271,127,39,30},L"\u203a");
+            text(label(n)+L"    "+std::to_wstring(n+1)+L" / "+std::to_wstring(sol::count),
+                 {59,126,210,30},16,accent,StringAlignmentCenter,true);
+            int first=n/9*9;
+            for(int i=0;i<9 && first+i<sol::count;i++)
+                button(selectBody+first+i,{18.f+99*(i%3),162.f+31*(i/3),94,28},label(first+i),first+i==n);
+            for(int i=0;i<3;i++)
+                button(selectBody+9*i,{18.f+99*i,257,94,27},
+                    i==0?L"Inner":i==1?L"Giants":L"Outer",first==9*i);
+        }else for(int i=0;i<countScenes;++i){
             float y=124+32*i;
             RectF r{16,y,296,31};
             hits.push_back({'1'+i,r});
@@ -113,7 +131,7 @@ struct Painter {
             if(i==v.id)box({289,y+12,7,7},accent,4);
         }
         text(v.manual?L"Free flight":L"Cinematic tour",{19,290,155,24},13,muted);
-        int seconds=int(duration[v.id]);
+        int seconds=int(secondsFor(v.id));
         text(timecode(v.progress*seconds/trackWidth)+L"  /  "+timecode(seconds),
              {167,290,143,24},13,muted,StringAlignmentFar);
         hits.push_back({seek,{15,314,298,20}});
@@ -127,8 +145,19 @@ struct Painter {
         setting(415,L"Quality",0,'Q',qualities[v.quality]);
         setting(450,L"Time rate",VK_OEM_4,VK_OEM_6,number(v.rate)+L"\u00d7");
         setting(485,L"Exposure",VK_OEM_MINUS,VK_OEM_PLUS,number(v.ev)+L" EV");
-        setting(520,L"Galaxy shape",0,'G',galaxies[v.morph]);
-        setting(555,L"Star color",0,'T',spectra[v.stellar]);
+        if(solar){
+            auto& body=sol::worlds[v.id-countScenes];
+            string parent=sol::worlds[body.parent].name;
+            wstring type=body.parent?L"Moon of "+wstring(parent.begin(),parent.end()):
+                         v.id==countScenes?L"Star":v.id==countScenes+sol::Ceres||v.id==countScenes+sol::Pluto?
+                         L"Dwarf planet":L"Planet";
+            text(type+L"   \u00b7   Radius "+std::to_wstring(int(body.radius+.5))+L" km",{19,521,294,27},14,accent);
+            text(L"Maps: Solar System Scope (CC BY 4.0),",{19,548,298,18},12,muted);
+            text(L"NASA / JPL, USGS   \u00b7   Simulated positions",{19,566,298,18},12,muted);
+        }else{
+            setting(520,L"Galaxy shape",0,'G',galaxies[v.morph]);
+            setting(555,L"Star color",0,'T',spectra[v.stellar]);
+        }
         text(v.manual?L"Right-click to fly":L"Click sky to hide panel",{19,588,196,25},12,muted);
         hits.push_back({VK_ESCAPE,{224,587,86,27}});
         text(L"Exit   Esc",{222,588,88,25},12,v.hot==VK_ESCAPE?ink:muted,StringAlignmentFar,true);
@@ -140,10 +169,12 @@ struct Painter {
             box({19,y,99,21},surface,4);
             text(key,{19,y,99,21},12,ink,StringAlignmentCenter,true);
             text(description,{129,y,187,21},13,ink);
-            y+=24;
+            y+=22;
         };
         group(L"TOUR & DISPLAY");
-        row(L"1 \u2013 5",L"Jump to destination");
+        row(L"1 \u2013 5",L"Deep space destinations");
+        row(L"6",L"Sun to Pluto tour");
+        row(L"PgUp / PgDn",L"Previous / next body");
         row(L"Space",L"Pause / resume time");
         row(L"M",L"Manual / auto tour");
         row(L"[   ]",L"Slower / faster time");
@@ -163,7 +194,7 @@ struct Painter {
         row(L"Wheel",L"Adjust flight speed");
         row(L"Hold Shift",L"Boost speed 5\u00d7");
         row(L"Hold F",L"Track current subject");
-        row(L"Hold H",L"Track home star (1\u20133)");
+        row(L"Hold H",L"Track home star (1\u20133, 6)");
     }
 };
 

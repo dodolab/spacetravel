@@ -2,10 +2,28 @@
 
 Voyage is a native Windows x64 procedural space flight. Choose an executable:
 
-- **`voyage-gui.exe`** opens with clickable controls. Click **Key map** or press **F1** for help. **Tab** or a right-click hides and restores the panel. The GUI executable embeds all shaders and can be moved on its own.
-- **`Voyage.exe`** starts the same flight without overlays or a help panel. Keep `shaders/` beside it and launch from this directory. Use this build for console output and live shader development.
+- **`voyage-gui.exe`** opens with clickable controls. Click **Key map** or press **F1** for help. **Tab** or a right-click hides and restores the panel. The GUI embeds the shaders and planet maps and runs on its own.
+- **`Voyage.exe`** starts the same flight without overlays or a help panel. Keep `shaders/` and `maps/` beside it and launch from this directory. Use this build for console output and live shader development.
 
-Both start borderless fullscreen on the primary display. All scene content is generated locally. No image downloads, browser or login required.
+Both start borderless fullscreen on the primary display and render offline. [Surface maps and attribution](maps/README.md).
+
+## Sun to Pluto
+
+Click **Solar System** or press **6** to start the 9 minute 43 second journey. **Page Up / Page Down** step between encounters. The **Inner**, **Giants** and **Outer** buttons jump to the start of each group. The camera settles at Pluto; press **6** to replay or **1–5** to return to deep space.
+
+- **Inner:** Sun → Mercury → Venus → Earth → Moon → Mars → Phobos → Deimos → Ceres.
+- **Giants:** Jupiter → Io → Europa → Ganymede → Callisto → Saturn → Enceladus → Rhea → Titan.
+- **Outer:** Uranus → Miranda → Neptune → Triton → Charon → Pluto.
+
+This is a curated flight with representative sizes and distances, staged orbital positions and accelerated rotation, not a live ephemeris or an exhaustive satellite catalog. The first selection loads all the maps. In manual flight hold **F** to face the selected body or **H** for the Sun.
+
+![Nine frames from the Solar System flight](stills/solar.jpg)
+
+```powershell
+.\voyage-gui.exe --solar
+.\Voyage.exe --body Io --phase 0.34
+.\Voyage.exe --body Pluto --phase 1 --quality 2 --samples 16 --capture out/pluto.png
+```
 
 ![Flight controls and keyboard reference](docs/panels.png)
 
@@ -49,12 +67,12 @@ The five legs play in order, then loop in about 4 minutes 30 seconds. **The star
 
 All options are optional. The first frame of the tour is a warm stellar encounter. Decimal arguments use a period.
 
-- `--scene 1..5`, `--phase 0..1` select a shot and normalized point within it. Captures render only that shot, without transitions.
+- `--scene 1..5` selects a deep space shot. `--solar` starts at the Sun; `--body NAME` selects any listed stop, case insensitive. `--phase 0..1` selects the point within a leg. In the Solar System, the last third includes the transfer to the next body, except at Pluto.
 - `--quality 0|1|2`: Fast, High (default), Extreme. Extreme renders two jittered samples per live frame; offline `--samples` sets the exact count instead.
 - `--seed 31` selects deterministic noise and star identities. `--ev 0` offsets exposure (−12 to 12). `--rate 1` sets live clock speed.
 - `--morph 0|1|2|3`: spiral, elliptical, barred spiral or irregular. `--stellar 0|1|2`: enhanced gold, cool red or hot blue-white. These are artistic spectral presets, not evolutionary models.
 - `--width 1920 --height 1080` sets PNG/benchmark size or outer window size with `--window`. Each dimension must be 64–8192. `--scale 0.25..2` changes the live internal resolution multiplier (default 1).
-- `--capture path.png` renders offscreen and exits; `--samples 1..4096` accumulates independent subpixel and ray-step offsets at one instant. With `--all`, supply a directory instead; renders phases 0.14, 0.50 and 0.86 for every shot. Existing files at those paths are replaced.
+- `--capture path.png` renders offscreen and exits; `--samples 1..4096` accumulates independent subpixel and ray-step offsets at one instant. With `--all`, supply a directory instead; renders phases 0.14, 0.50 and 0.86 for deep space, or 0.08, 0.34 and 0.60 for each of the 24 stops with `--solar --all`. Existing files at those paths are replaced.
 - `--bench N` measures N frames per scene without presentation. `--frames N` stops live playback after N presented frames.
 
 ```powershell

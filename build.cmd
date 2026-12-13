@@ -4,7 +4,7 @@ cd /d "%~dp0"
 set "output=%~1"
 if not defined output set "output=Voyage.exe"
 set "flags=-std=c++20 -O3 -Wall -Wextra -Wno-cast-function-type -static"
-set "libs=-lopengl32 -lgdi32 -lgdiplus -luser32"
+set "libs=-lopengl32 -lgdi32 -lgdiplus -luser32 -lshlwapi"
 if /i "%output%"=="voyage-gui.exe" goto gui
 g++ %flags% -o "%output%" main.cpp %libs%
 if errorlevel 1 exit /b 1

@@ -3,6 +3,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <objidl.h>
+#include <shlwapi.h>
 #include <gdiplus.h>
 #include <GL/gl.h>
 #include <GL/glext.h>
@@ -12,7 +13,7 @@
 #include <fstream>
 #include <filesystem>
 #include <stdexcept>
-#include "flight.h"
+#include "system.h"
 
 namespace fs=std::filesystem;
 using std::string;
@@ -63,11 +64,12 @@ struct GL {
         std::replace(file.begin(),file.end(),'.','_');
         HRSRC resource=FindResourceA(nullptr,file.c_str(),RT_RCDATA);
         HGLOBAL data=resource?LoadResource(nullptr,resource):nullptr;
-        if(!data)throw runtime_error("Missing embedded shader: "+file);
+        if(!data)throw runtime_error("Missing embedded resource: "+file);
         return string(static_cast<const char*>(LockResource(data)),SizeofResource(nullptr,resource));
 #else
-        std::ifstream f("shaders/"+file);
-        if(!f) throw runtime_error("Cannot open shaders/"+file);
+        string path=(file.ends_with(".jpg")?"maps/":"shaders/")+file;
+        std::ifstream f(path,std::ios::binary);
+        if(!f) throw runtime_error("Cannot open "+path);
         return string(std::istreambuf_iterator<char>(f),{});
 #endif
     }
@@ -77,7 +79,8 @@ struct GL {
         GLint ok;
         auto add=[&](GLenum stage,const string& file){
             string src="#version 450 compatibility\n";
-            if(file=="scene.frag" || file=="stars.vert") src+=read("common.glsl")+"\n";
+            if(file=="scene.frag" || file=="system.frag" || file=="stars.vert")src+=read("common.glsl")+"\n";
+            if(file=="system.frag")src+=read("sky.glsl")+"\n"+read("solar.glsl")+"\n";
             if(file=="scene.frag") for(auto path:{"sky.glsl","solar.glsl","volume.glsl","lens.glsl"})
                 src+=read(path)+"\n";
             src+=read(file);
@@ -107,6 +110,96 @@ struct Renderer: GL {
         sum=program("sum.frag"),post=program("post.frag");
     // Texture units 1..5: scene color, local extinction, sum, PNG, disk extinction.
     GLuint tex[5],targets[3];
+    GLuint systemProgram=0,maps[sol::count]={};
+    static void coverageMask(BYTE* pixels,int width,int height){
+        // Partial flyby mosaics use black for unmapped terrain. Feather
+        // inwards in map space, before generating mip levels. Reject isolated
+        // dark pixels so genuine shadows are not mistaken for the mask.
+        auto alpha=[&](int x,int y)->BYTE&{return pixels[4*(x+y*width)+3];};
+        auto dark=[&](int x,int y){
+            auto p=pixels+4*(x+y*width);
+            return std::max({p[0],p[1],p[2]})<=6;
+        };
+        int step=std::max(1,3200/width);
+        for(int y=0;y<height;y++)for(int x=0;x<width;x++){
+            int a=dark(x,y)&&dark(std::max(0,x-2),y)&&dark(std::min(width-1,x+2),y)?0:255;
+            if(x)a=std::min(a,alpha(x-1,y)+step);
+            if(y)a=std::min(a,alpha(x,y-1)+step);
+            alpha(x,y)=BYTE(a);
+        }
+        for(int y=height-1;y>=0;y--)for(int x=width-1;x>=0;x--){
+            int a=alpha(x,y);
+            if(x+1<width)a=std::min(a,alpha(x+1,y)+step);
+            if(y+1<height)a=std::min(a,alpha(x,y+1)+step);
+            alpha(x,y)=BYTE(a);
+        }
+    }
+    GLuint loadMap(string name){
+        string bytes=read(name+".jpg");
+        auto stream=SHCreateMemStream(reinterpret_cast<const BYTE*>(bytes.data()),UINT(bytes.size()));
+        if(!stream)throw runtime_error("Cannot open map "+name);
+        GLuint texture=0;
+        {
+            Gdiplus::Bitmap bitmap(stream);
+            int x=bitmap.GetWidth(),y=bitmap.GetHeight();
+            Gdiplus::Rect rect(0,0,x,y);
+            Gdiplus::BitmapData data{};
+            if(x&&y&&bitmap.LockBits(&rect,Gdiplus::ImageLockModeRead|Gdiplus::ImageLockModeWrite,PixelFormat32bppARGB,&data)==Gdiplus::Ok){
+                if(name=="pluto"||name=="ura5vuu2"||name=="nep1vuu2")
+                    coverageMask(static_cast<BYTE*>(data.Scan0),x,y);
+                glGenTextures(1,&texture);
+                glBindTexture(GL_TEXTURE_2D,texture);
+                glTexImage2D(GL_TEXTURE_2D,0,GL_SRGB8_ALPHA8,x,y,0,GL_BGRA,GL_UNSIGNED_BYTE,data.Scan0);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+                GenerateMipmap(GL_TEXTURE_2D);
+                bitmap.UnlockBits(&data);
+            }
+        }
+        stream->Release();
+        if(!texture)throw runtime_error("Cannot decode map "+name);
+        return texture;
+    }
+    void prepareSystem(){
+        // One load when the route is first selected; avoid blocking a moving
+        // camera for JPEG decode, mask reconstruction or mip generation.
+        systemProgram=program("system.frag");
+        ActiveTexture(GL_TEXTURE6);
+        for(int i=1;i<sol::count;i++){
+            const char* name=sol::worlds[i].map;
+            if(*name)maps[i]=loadMap(name);
+        }
+        ActiveTexture(GL_TEXTURE14);loadMap("earth_clouds");
+        ActiveTexture(GL_TEXTURE15);loadMap("earth_nightmap");
+    }
+    void systemUniforms(const Camera& cam){
+        // Keep only resolved worlds; send the nearest surfaces last so the
+        // fragment shader can composite transparent rings and haze in order.
+        struct Visible { int id; double distance; };
+        std::vector<Visible> visible;
+        for(int i=1;i<sol::count;i++){
+            double distance=(sol::center(i)-cam.pos).length();
+            if(sol::worlds[i].radius*h>.6*cam.lens*distance)visible.push_back({i,distance});
+        }
+        std::sort(visible.begin(),visible.end(),[](auto a,auto b){return a.distance>b.distance;});
+        if(visible.size()>8)visible.erase(visible.begin(),visible.end()-8);
+        set("solarEye",cam.pos*(1./sol::worlds[0].radius));
+        set("stellar",0);
+        set("worldCount",int(visible.size()));
+        for(int k=0;k<int(visible.size());k++){
+            int i=visible[k].id;
+            auto& body=sol::worlds[i];
+            string index="["+std::to_string(k)+"]";
+            V center=sol::center(i);
+            set(("offsets"+index).c_str(),(cam.pos-center)*(1./body.radius));
+            set(("materials"+index).c_str(),V{double(i),body.tilt,body.meridian});
+            set(("epochs"+index).c_str(),sol::start(i));
+            set(("suns"+index).c_str(),center.unit()*-1.);
+            ActiveTexture(GL_TEXTURE6+k);
+            glBindTexture(GL_TEXTURE_2D,maps[i]);
+        }
+    }
     int w=0,h=0;
     Renderer(int seed) {
         glGenTextures(5,tex);
@@ -170,7 +263,12 @@ struct Renderer: GL {
         BindFramebuffer(GL_FRAMEBUFFER,targets[0]);
         GLenum mrt[]={GL_COLOR_ATTACHMENT0,GL_COLOR_ATTACHMENT1,GL_COLOR_ATTACHMENT2};
         DrawBuffers(connected?3:2,mrt);
-        use(scene);uniforms();triangle();
+        if(id>=countScenes){
+            if(!systemProgram)prepareSystem();
+            use(systemProgram);uniforms();systemUniforms(cam);
+            set("clockTime",sol::start(id-countScenes)+time);
+        }else {use(scene);uniforms();}
+        triangle();
         glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE);
         if((connected && reveal>0.) || id==4){
             // Neither extinction texture can be attached during the catalog passes.
