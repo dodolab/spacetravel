@@ -1,5 +1,7 @@
 uniform double holeTime;
 uniform float cloudAmount;
+uniform float flowDetail=1.;
+uniform float diskLod=1.;
 
 // Large, slowly evolving clouds outside the luminous inner disk. Values are
 // source radiance and extinction per Schwarzschild radius, not sprite alpha.
@@ -48,62 +50,108 @@ void integrateHoleCloud(vec3 a,vec3 b,vec3 evolution,inout vec3 light,inout floa
 }
 // Schwarzschild radius = 1. The orbit lies in the plane of the ray and the origin.
 vec2 slope(vec2 state){return vec2(state.y,state.x*(1.5*state.x-1.));}
-vec2 advanceOrbit(vec2 u,float stepAngle){
-    vec2 a=slope(u),b=slope(u+a*stepAngle*.5);
-    vec2 c=slope(u+b*stepAngle*.5),d=slope(u+c*stepAngle);
-    return u+stepAngle*(a+2.*(b+c)+d)/6.;
+mat2 orbitVariation(vec2 state,mat2 variation){
+    float k=3.*state.x-1.;
+    return mat2(vec2(variation[0].y,k*variation[0].x),vec2(variation[1].y,k*variation[1].x));
 }
-float innerDiskWeight(float r){return 1.-smoothstep(3.5,6.5,r);}
+void advanceRayBundle(vec2 state,mat2 variation,float h,out vec2 next,out mat2 nextVariation){
+    // Variational equations share the primary RK4 stages. No screen derivatives
+    // are evaluated inside divergent ray-marching control flow.
+    vec2 a=slope(state),b=slope(state+a*h*.5);
+    vec2 c=slope(state+b*h*.5),d=slope(state+c*h);
+    mat2 da=orbitVariation(state,variation);
+    mat2 db=orbitVariation(state+a*h*.5,variation+da*h*.5);
+    mat2 dc=orbitVariation(state+b*h*.5,variation+db*h*.5);
+    mat2 dd=orbitVariation(state+c*h,variation+dc*h);
+    next=state+h*(a+2.*(b+c)+d)/6.;
+    mat2 v=variation+h*(da+2.*(db+dc)+dd)/6.;
+    nextVariation=mat2(clamp(v[0],vec2(-1e6),vec2(1e6)),clamp(v[1],vec2(-1e6),vec2(1e6)));
+}
+float diskFbm(vec3 p,float footprint,int octaves){
+    float amplitude=.76,value=0.,width=max(0.,footprint*diskLod);
+    for(int i=0;i<octaves;i++){
+        float band=1.-smoothstep(.25,1.,width);
+        if(band<=0.)break;
+        value+=soft(p).r*(amplitude*band);
+        p=rot*p*2.07+17.8;
+        width*=2.07;amplitude*=.53;
+    }
+    return value;
+}
+float pixelWidth(vec3 dx,vec3 dy,vec3 shutter){
+    return max(max(length(dx),length(dy)),length(shutter));
+}
 float diskRotationRate(float r){
-    // Accelerate the body of the innermost gas, including its large knots.
-    // The local boost vanishes smoothly by 6.5 Rs, leaving the outer disk slow.
-    return inversesqrt(2.*r*r*r)*mix(.42,42.,innerDiskWeight(r));
+    // One scale-free curve across the entire emitting disk. Constant logarithmic
+    // shear avoids the narrow transition band of the previous inner boost.
+    float q=4./r,q2=q*q;
+    return 3.2*q2*q2;
 }
-vec2 diskFilaments(vec2 direction,float x,float broad){
-    float strands=fractal(vec3(direction*14.,x*110.+broad*3.),5);
-    float grain=fractal(vec3(direction*46.,x*260.+broad*4.+strands),4);
-    return vec2(strands,grain);
+float splineIntegral(float x){
+    // CDF of the centered cubic B-spline, used to box-filter its radial rows.
+    float u=-abs(x),a=max(0.,u+2.),b=max(0.,u+1.);
+    a*=a;b*=b;
+    float lower=(a*a-4.*b*b)/24.;
+    return x<=0.?lower:1.-lower;
 }
-vec4 disk(vec3 ray,float r,float angularMomentum,float redshift,float delay){
+float resolvedDiskFlow(vec2 direction,float r,float delay,vec2 directionDx,vec2 directionDy,vec2 logRadius,
+                       float radialFrequency,float angularFrequency,float seedOffset,int octaves){
+    // Overlapping radial eddies retain their width during long sessions.
+    // Blending their values (rather than indefinitely winding coordinates)
+    // keeps trackable structures visible in magnified views of the gas.
+    float radial=log(r/3.)*radialFrequency,cell=floor(radial);
+    float footprint=(abs(logRadius.x)+abs(logRadius.y))*radialFrequency*diskLod;
+    if(footprint>=6.)return 0.;
+    float width=max(.05,footprint),visibility=1.-smoothstep(2.,6.,footprint);
+    float flow=0.;
+    for(int i=0;i<12;i++){
+        float row=cell+float(i)-5.,delta=radial-row;
+        float weight=max(0.,(splineIntegral(delta+width*.5)-splineIntegral(delta-width*.5))/width);
+        if(weight<.00001)continue;
+        float radius=3.*exp(row/radialFrequency);
+        float rate=diskRotationRate(radius),omega=inversesqrt(2.*radius*radius*radius);
+        float phase=float(mod(holeTime*double(rate)-double(delay*omega)*.15,6.283185307179586));
+        vec2 p=spin(phase)*direction;
+        float angular=pixelWidth(vec3(directionDx*angularFrequency,0.),vec3(directionDy*angularFrequency,0.),vec3(rate*angularFrequency/90.,0.,0.));
+        flow+=weight*diskFbm(vec3(p*angularFrequency,row*9.73+seedOffset),angular,octaves);
+    }
+    return flow*visibility;
+}
+vec4 disk(vec3 ray,float r,float angularMomentum,float redshift,float delay,vec3 positionDx,vec3 positionDy){
     float inward=smoothstep(2.95,3.48,r);
     float boundary=inward*(1.-smoothstep(10.,18.,r));
     float omega=inversesqrt(2.*r*r*r);
     float factor=sqrt(1.-1.5/r)*redshift/(1.+angularMomentum*omega);
-    // Reduce phases in double precision before converting to float: motion stays
-    // smooth during long sessions, without resetting the sheared disk each lap.
-    float inner=innerDiskWeight(r),rate=diskRotationRate(r);
-    float orbit=float(mod(holeTime*double(rate)-double(delay*omega)*.15,6.283185307179586));
-    float stream=float(mod(holeTime*double(omega*1.8*inner),6.283185307179586));
-    float evolution=float(mod(holeTime*.0008,6.283185307179586));
-    vec2 a=spin(orbit)*normalize(ray.xz);
-    vec2 fast=spin(stream)*a;
-    float x=log(r);
-    vec3 q=vec3(a*4.,x*17.);
-    vec3 evolving=.8*vec3(sin(evolution),cos(evolution),sin(2.*evolution));
-    float broad=fractal(q+evolving,5);
-    vec2 detail=diskFilaments(fast,x,broad);
-    if(inner>.001){
-        // A short shutter softens the fastest fine texture into flowing
-        // strands, while the larger rotating knots remain easy to follow.
-        float shutter=(rate+omega*1.8*inner)/180.;
-        detail=.5*detail+.25*(diskFilaments(spin(-shutter)*fast,x,broad)+
-                               diskFilaments(spin(shutter)*fast,x,broad));
-    }
-    float strands=detail.x,grain=detail.y;
-    // Knots and filaments share the rapid inner orbit; the outer structures
-    // retain their slow, coherent motion.
-    float knots=fractal(vec3(a*8.,x*29.+broad*1.6)+evolving*.4,3);
-    float structure=exp(1.10*broad+.90*strands+.28*grain+.65*knots);
+    vec2 direction=normalize(ray.xz);
+    vec2 radiusGradient=vec2(dot(direction,positionDx.xz),dot(direction,positionDy.xz));
+    vec2 logRadius=radiusGradient/r;
+    vec2 directionDx=(positionDx.xz-direction*radiusGradient.x)/r;
+    vec2 directionDy=(positionDy.xz-direction*radiusGradient.y)/r;
+    float detailView=flowDetail*smoothstep(.20,.80,2.6/(length(eye)*frame.z));
+    // All scales use stable, overlapping rows of the same advected field.
+    // Filtering integrates that field; it never swaps to an unrelated texture
+    // at an LOD boundary or winds radial coordinates indefinitely with time.
+    float flow=resolvedDiskFlow(direction,r,delay,directionDx,directionDy,logRadius,14.,6.5,0.,3);
+    float strands=resolvedDiskFlow(direction,r,delay,directionDx,directionDy,logRadius,80.,12.,17.5,3);
+    float grain=resolvedDiskFlow(direction,r,delay,directionDx,directionDy,logRadius,180.,32.,41.7,3);
+    float structure=exp(1.75*flow+.90*strands+.28*grain);
     float temp=6800.*pow(3.6/r,.73)*pow(max(.001,1.-sqrt(3./r))/.19,.25);
     float gTemp=temp*factor;
     float brightness=pow(gTemp/5600.,4.)*structure;
+    // Reveal resolved flow as its projected size grows, without changing time
+    // or orbital speed. Preserve the luminous wide view and the hottest veins.
+    if(detailView>0.){
+        float lanes=clamp(exp(4.5*flow-.65),.06,1.10);
+        float contrast=detailView*smoothstep(.25,2.,brightness);
+        brightness*=mix(1.,lanes,contrast)*mix(1.,.72,detailView);
+    }
     // Ivory highlights and copper outer filaments retain detail in the bloom.
     vec3 color=thermal(max(1100.,gTemp))*vec3(1.,.96,.86);
     float opacity=boundary*(.78+.20*sat(structure));
     return vec4(color*brightness*1.35,opacity);
 }
-vec3 lensScene(vec3 d,out float foregroundDepth){
-    foregroundDepth=60000.;
+vec3 lensScene(vec3 d,vec3 rayDx,vec3 rayDy,out vec4 trace){
+    trace=vec4(60000.,0.,0.,0.);
     float R=length(eye),u0=1./R;
     vec3 radial=eye*u0;
     float mu=dot(d,radial);
@@ -113,6 +161,11 @@ vec3 lensScene(vec3 d,out float foregroundDepth){
     float lapse=sqrt(1.-u0);
     float lambda=cross(radial,d).y*R/lapse;
     vec2 state=vec2(u0,-mu*u0*lapse/sint);
+    vec2 muGradient=vec2(dot(rayDx,radial),dot(rayDy,radial));
+    vec2 initialVariation=-u0*lapse*muGradient/(sint*sint*sint);
+    mat2 variation=mat2(vec2(0.,clamp(initialVariation.x,-1e6,1e6)),vec2(0.,clamp(initialVariation.y,-1e6,1e6)));
+    vec3 tangentDx=(rayDx-radial*muGradient.x)/sint+tangent*(mu*muGradient.x/(sint*sint));
+    vec3 tangentDy=(rayDy-radial*muGradient.y)/sint+tangent*(mu*muGradient.y/(sint*sint));
     float stepAngle=quality==0?.113:quality==1?.066:.037;
     vec3 result=vec3(0.);
     float alpha=1.,phi=0.,delay=0.;
@@ -122,7 +175,8 @@ vec3 lensScene(vec3 d,out float foregroundDepth){
     for(int i=0;i<420;i++){
         // Resolve plane crossings at large radius and near radial incidence.
         float h=min(stepAngle,.34*max(state.x,.045)/max(.001,abs(state.y)));
-        vec2 next=advanceOrbit(state,h);
+        vec2 next;mat2 nextVariation;
+        advanceRayBundle(state,variation,h,next,nextVariation);
         vec3 q=cos(phi+h)*radial+sin(phi+h)*tangent;
         if(cloudAmount>0. && min(state.x,next.x)<1./20. && max(state.x,next.x)>1./110.){
             // Integrate along the traced curved path, so disk/horizon capture
@@ -134,13 +188,27 @@ vec3 lensScene(vec3 d,out float foregroundDepth){
             integrateHoleCloud(p/state.x,end,cloudEvolution,result,alpha);
         }
         if((p.y>=0.)!=(q.y>=0.)){
-            float f=p.y/(p.y-q.y);
-            float u=advanceOrbit(state,h*f).x;
+            float root=atan(-radial.y,tangent.y);
+            float hitAngle=root+PI*ceil((phi-root)/PI);
+            float f=clamp((hitAngle-phi)/h,0.,1.);
+            hitAngle=phi+h*f;
+            vec2 hitState;mat2 hitVariation;
+            advanceRayBundle(state,variation,h*f,hitState,hitVariation);
+            float u=hitState.x;
             if(u>1./18. && u<1./2.95){
-                vec4 mat=disk(mix(p,q,f),1./u,lambda,1./lapse,delay);
-                if(mat.a>.08 && foregroundDepth==60000.){
-                    float ds=h*sqrt(1.+sq(state.y/state.x))/state.x;
-                    foregroundDepth=delay+f*ds;
+                vec3 direction=cos(hitAngle)*radial+sin(hitAngle)*tangent;
+                vec3 angleDirection=-sin(hitAngle)*radial+cos(hitAngle)*tangent;
+                float denom=abs(angleDirection.y)<1e-6?(angleDirection.y<0.?-1e-6:1e-6):angleDirection.y;
+                vec2 dAngle=-sin(hitAngle)*vec2(tangentDx.y,tangentDy.y)/denom;
+                vec2 du=vec2(hitVariation[0].x,hitVariation[1].x)+hitState.y*dAngle;
+                vec3 positionDx=(sin(hitAngle)*tangentDx+angleDirection*dAngle.x)/u-direction*(du.x/(u*u));
+                vec3 positionDy=(sin(hitAngle)*tangentDy+angleDirection*dAngle.y)/u-direction*(du.y/(u*u));
+                positionDx=clamp(positionDx,vec3(-1e6),vec3(1e6));
+                positionDy=clamp(positionDy,vec3(-1e6),vec3(1e6));
+                float ds=h*sqrt(1.+sq(state.y/state.x))/state.x,hitDelay=delay+f*ds;
+                vec4 mat=disk(direction,1./u,lambda,1./lapse,hitDelay,positionDx,positionDy);
+                if(mat.a>.08 && trace.x==60000.){
+                    trace=vec4(hitDelay,1./u,clamp(-du/(u*u),vec2(-60000.),vec2(60000.)));
                 }
                 result+=alpha*mat.a*mat.rgb;
                 alpha*=1.-mat.a;
@@ -153,12 +221,12 @@ vec3 lensScene(vec3 d,out float foregroundDepth){
             break;
         }
         if(next.x>=1.){
-            foregroundDepth=min(foregroundDepth,delay);
+            trace.x=min(trace.x,delay);
             break;
         }
         if(phi>14.||alpha<.003)break;
         delay+=h*sqrt(1.+sq(state.y/state.x))/state.x;
-        phi+=h;state=next;p=q;
+        phi+=h;state=next;variation=nextVariation;p=q;
     }
     return result;
 }
