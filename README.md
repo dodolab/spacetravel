@@ -7,9 +7,49 @@ Voyage is a native Windows x64 procedural space flight. Choose an executable:
 
 Both start borderless fullscreen on the primary display and render offline. [Surface maps and attribution](maps/README.md).
 
-## Sun to Pluto
+## Six hours at light speed
 
-Click **Solar System** or press **6** to start the 9 minute 43 second journey. **Page Up / Page Down** step between encounters. The **Inner**, **Giants** and **Outer** buttons jump to the start of each group. The camera settles at Pluto; press **6** to replay or **1–5** to return to deep space.
+Double-click **`Light-Speed.cmd`**, click **Light 7**, or press **7** for a separate, continuous journey from the Sun past all eight planets and Pluto. At **1c**, six hours of running time equal six hours of travel. The camera dollies backwards with a fixed view toward the Sun, a level horizon and a constant 58° field of view. The departure is almost straight, with small local deviations to pass close to each planet and a gentle height offset during coasts to reveal orbital parallax. There are no automatic target turns or zooms. Thin orbit guides show the planets and the modeled moons, including Jupiter's four Galilean moons and Saturn's Enceladus, Rhea and Titan. Each planetary system keeps its own subtle guide color along the entire orbit; distant segments fade slightly with depth.
+
+Distances and body sizes use kilometers. The camera travels at **299,792.458 km/s** for about **6.476 billion km (43.29 AU)**. Planets are aligned for this departure, with their mean orbital radii retained. Pluto is passed after about **5 hours 28 minutes**; the final half-hour continues outwards beyond it, then holds the view. With this fixed lens and real distances, nearby flybys are brief and planets recede naturally during the long coasts. The clock uses the Sun's reference frame. This is a staged classical visualization with schematic circular orbit guides. Constants and planetary rotation periods follow [JPL astronomical constants](https://ssd.jpl.nasa.gov/astro_par.html) and [planetary physical parameters](https://ssd.jpl.nasa.gov/planets/phys_par.html).
+
+| Encounter | Arrival at 1c |
+| --- | --- |
+| Sun | 0:00:00 |
+| Mercury | 0:03:09 |
+| Venus | 0:05:57 |
+| Earth | 0:08:15 |
+| Mars | 0:12:36 |
+| Jupiter | 0:43:13 |
+| Saturn | 1:19:38 |
+| Uranus | 2:39:38 |
+| Neptune | 4:09:50 |
+| Pluto | 5:28:18 |
+| End of flight | 6:00:00 |
+
+- **Space** pauses; **Tab** hides the panel while retaining a small destination/arrival HUD. **7 / Restart** starts again at 1c.
+- Progress saves every 15 seconds and on normal exit. The launcher resumes an unfinished trip from `out/light-flight.state`; **R / Resume** reloads it. A completed trip starts again on the next launch.
+- Travel continues in the background and while minimized. The active flight prevents automatic system sleep, and also display sleep while the window is not minimized. Pausing, manual flight, arrival and exit release these requests.
+- **Page Up / Page Down**, planet buttons and the timeline jump along the route. **[ / ]** changes the travel rate; **1c** restores real time. **M** pauses the itinerary for free flight and resumes it when returning to the route.
+
+![Sun, all eight planets and Pluto during the light-speed journey](stills/light-speed.jpg)
+
+![Thin guides around Jupiter and Saturn for the modeled moons](stills/orbits.jpg)
+
+[Mercury's orbit before, during and after the close pass](stills/mercury-orbit.jpg).
+
+```powershell
+.\voyage-gui.exe --light-speed
+.\Voyage.exe --light-speed --restart
+.\Voyage.exe --light-speed --phase 0.5
+.\Voyage.exe --light-speed --all --samples 8 --width 1280 --height 720 --capture out/light-speed
+```
+
+`--restart` and an explicit `--phase` bypass automatic resume. Phase 0.5 starts three hours into the route. `--all` captures the Sun and two rear views just after each planetary flyby without waiting for playback; captures, benchmarks and scripted `--frames` runs do not change the saved trip.
+
+## Short Solar System tour
+
+Click **Solar 6** or press **6** to start the 9 minute 43 second journey. **Page Up / Page Down** step between encounters. The **Inner**, **Giants** and **Outer** buttons jump to the start of each group. The camera settles at Pluto; press **6** to replay or **1–5** to return to deep space.
 
 - **Inner:** Sun → Mercury → Venus → Earth → Moon → Mars → Phobos → Deimos → Ceres.
 - **Giants:** Jupiter → Io → Europa → Ganymede → Callisto → Saturn → Enceladus → Rhea → Titan.
@@ -58,6 +98,7 @@ In the GUI, click a destination to restart it or drag the timeline to jump to a 
 **The star, nebula and galaxy share one space.** The camera pulls back from the star, crosses its cloud, rises above the spiral arm and turns back toward the disk. Start at `--scene 1 --phase 0.64` for stellar departure or `--scene 2 --phase 0.60` for galactic ascent. The tour reaches the black hole and stays in its endless flight. Interstellar drift remains available with **5**; it dissolves back to the star. The galaxy-to-hole and drift-to-star transitions use 3.6-second dissolves.
 
 - **1–5:** restart at the star, nebula, galaxy, black hole or interstellar drift.
+- **6 / 7:** start the short Solar System tour / six-hour light-speed journey.
 - **M:** enter free flight at the current pose; press again to dissolve back to the flight path.
 - **Mouse:** look around in free flight. **W/S**, **A/D**, **E/C** move forward/back, left/right, up/down. **Wheel** adjusts speed; **Shift** gives a 5× boost.
 - **Hold F** in free flight to smoothly face the host star, galaxy center, black hole or planet. To return from the nebula, hold **F** until centered, then keep holding it with **Shift+W**. Speed scales down near the star and stops short of the surface. Use **F+Shift+S** to back away.
@@ -72,6 +113,7 @@ In the GUI, click a destination to restart it or drag the timeline to jump to a 
 All options are optional. The first frame of the tour is a warm stellar encounter. Decimal arguments use a period.
 
 - `--scene 1..5` selects a deep space shot. `--solar` starts at the Sun; `--body NAME` selects any listed stop, case insensitive. `--phase 0..1` selects the point within a leg. In the Solar System, the last third includes the transfer to the next body, except at Pluto.
+- `--light-speed` selects the six-hour route. Here `--phase 0..1` spans the entire six hours. `--restart` begins at the Sun instead of resuming a saved trip.
 - `--quality 0|1|2`: Fast, High (default), Extreme. Extreme renders two jittered samples per live frame; offline `--samples` sets the exact count instead.
 - `--seed 31` selects deterministic noise and star identities. `--ev 0` offsets exposure (−12 to 12). `--rate 1` sets live clock speed.
 - `--morph 0|1|2|3`: spiral, elliptical, barred spiral or irregular. `--stellar 0|1|2`: enhanced gold, cool red or hot blue-white. These are artistic spectral presets, not evolutionary models.
@@ -90,6 +132,8 @@ All options are optional. The first frame of the tour is a warm stellar encounte
 `stills.ps1` reproduces the eight 1080p PNGs; pass `-Only 'cavity','ascent'` to render a subset. `verify.ps1` checks distinct nonblank frames, repeatability, seed variation, morphology and identical endpoints at both continuous boundaries on the local GPU. Both scripts require PowerShell with local script execution enabled. No script is necessary for playback.
 
 For the CPU-only camera tests, run `g++ -std=c++20 -O2 -static tests/flight.cpp -o check-flight.exe` followed by `.\check-flight.exe`.
+
+For the full light-speed route, run `g++ -std=c++20 -O2 -static tests/light.cpp -o check-light.exe` followed by `.\check-light.exe`. This samples speed, the fixed camera frame, small course deviations and body clearances across all six simulated hours. Compile and run `tests/orbits.cpp` in the same way for orbit/body alignment and projection near the camera. Compile `tests/light-render.cpp` with the same libraries as the GPU test below to check all ten rendered encounters, real-time planet rotation, Jupiter/Saturn guides and line occlusion. After building both applications, `.\tests\light-session.ps1` verifies minimized travel, pause and saved-trip resume in an isolated output directory.
 
 For GPU checks of inner/outer gas motion, sparse debris, volumetric clouds, repeatability, particle occlusion, filtered LOD and long-session animation at a fixed camera pose, run `g++ -std=c++20 -O2 -static tests/hole.cpp -o check-hole.exe -lopengl32 -lgdi32 -lgdiplus -luser32 -lshlwapi` followed by `.\check-hole.exe`. LOD checks compare several zoom levels with a supersampled reference. Run from this directory so the test can load the shaders.
 

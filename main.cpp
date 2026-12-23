@@ -5,6 +5,20 @@
 using Clock=std::chrono::steady_clock;
 double elapsed(Clock::time_point t){return std::chrono::duration<double>(Clock::now()-t).count();}
 int wheel=0;
+namespace light {
+double loadProgress(){
+    std::ifstream file("out/light-flight.state");double phase=0.;
+    return file>>phase && std::isfinite(phase) && phase>=0. && phase<1.?phase:0.;
+}
+void saveProgress(double phase){
+    try{
+        fs::create_directories("out");
+        fs::path temporary="out/light-flight-"+std::to_string(GetCurrentProcessId())+".tmp",destination="out/light-flight.state";
+        {std::ofstream file(temporary);file<<std::setprecision(17)<<std::clamp(phase,0.,1.)<<'\n';if(!file)return;}
+        MoveFileExW(temporary.c_str(),destination.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
+    }catch(const std::exception&){/* A failed checkpoint must not interrupt playback. */}
+}
+}
 gui::Overlay panel;
 LRESULT CALLBACK windowProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){
     if(msg==WM_CLOSE){PostQuitMessage(0);return 0;}
@@ -20,7 +34,7 @@ struct Options:Settings {
     int width=1920,height=1080,samples=1,benchmark=0,id=0,frames=0;
     double phase=0,rate=1,scale=1;
     string output,preview;
-    bool window=false,all=false;
+    bool window=false,all=false,resume=true,explicitPhase=false;
     Options(int argc,char** argv){
         for(int i=1;i<argc;i++){
             string k=argv[i];
@@ -32,6 +46,8 @@ struct Options:Settings {
                 if(id<0||id>=countScenes)throw runtime_error("Expected --scene 1..5");
             }
             else if(k=="--solar")id=countScenes;
+            else if(k=="--light-speed")id=light::scene;
+            else if(k=="--restart")resume=false;
             else if(k=="--body"){
                 string name=next();
                 int i=0;
@@ -39,7 +55,7 @@ struct Options:Settings {
                 if(i==sol::count)throw runtime_error("Unknown Solar System body: "+name);
                 id=countScenes+i;
             }
-            else if(k=="--phase")phase=stod(next());
+            else if(k=="--phase"){phase=stod(next());explicitPhase=true;}
             else if(k=="--quality")quality=stoi(next());
             else if(k=="--samples")samples=stoi(next());
             else if(k=="--seed")seed=stoi(next());
@@ -62,16 +78,23 @@ struct Options:Settings {
            benchmark<0||frames<0||quality<0||quality>2||morph<0||morph>3||
            stellar<0||stellar>2||!(phase>=0&&phase<=1&&rate>0&&rate<=100&&scale>=.25&&scale<=2&&abs(ev)<=12))
             throw runtime_error("Argument out of range; see README.md");
+        if(id==light::scene && resume && !explicitPhase && output.empty() && !benchmark && !frames)
+            phase=light::loadProgress();
     }
 };
 gui::View panelView(const Options& opt,int id,double phase,bool manual=false,bool paused=false){
-    return {id,int(std::round(phase*gui::trackWidth)),opt.quality,opt.morph,opt.stellar,
-            opt.rate,opt.ev,manual,paused};
+    gui::View view{id,int(std::round(phase*gui::trackWidth)),opt.quality,opt.morph,opt.stellar,
+                   opt.rate,opt.ev,manual,paused};
+    if(id==light::scene){
+        double time=std::clamp(phase,0.,1.)*light::seconds;
+        view.elapsedSeconds=int(time);view.encounter=light::tracked(time);
+    }
+    return view;
 }
 void offline(Renderer& r,Options& opt){
     r.resize(opt.width,opt.height);
-    int first=opt.id<countScenes?0:countScenes;
-    int end=first?countScenes+sol::count:countScenes;
+    int first=opt.id==light::scene?light::scene:opt.id<countScenes?0:countScenes;
+    int end=first==light::scene?first+1:first?countScenes+sol::count:countScenes;
     auto frame=[&](int id,double t,int n){
         r.begin();
         for(int i=0;i<n;i++)r.sample(id,pose(id,t),secondsFor(id)*t,i,1./n,opt);
@@ -94,6 +117,16 @@ void offline(Renderer& r,Options& opt){
             std::cout<<shotName(j)<<" mean "<<total/times.size()<<" ms p95 "<<times[int(.95*times.size())]
                      <<" ms "<<1000*times.size()/total<<" fps"<<std::endl;
         }
+    }else if(opt.all && opt.id==light::scene){
+        for(int i=0;i<light::count;i++){
+            string name="light-"+std::to_string(i)+"-"+sol::worlds[light::bodies[i]].name;
+            if(i){
+                frame(light::scene,(light::route().encounters[i]+sol::worlds[light::bodies[i]].radius*3./light::c)/light::seconds,opt.samples);
+                r.save(fs::path(opt.output)/(name+"-approach.png"));
+            }
+            frame(light::scene,light::previewTime(i)/light::seconds,opt.samples);
+            r.save(fs::path(opt.output)/(name+".png"));
+        }
     }else if(opt.all){
         for(int j=first;j<end;j++) for(int i=0;i<3;i++){
             frame(j,first?.08+.26*i:.14+.36*i,opt.samples);
@@ -114,12 +147,19 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
     Camera cam=pose(id,phase);
     Camera saved=cam;
     bool manual=false,paused=false,regainedFocus=false;
+    const bool scripted=opt.frames>0;
+    auto persist=[&](){if(id==light::scene && !scripted)light::saveProgress(phase);};
+    if(id==light::scene){light::route();if(!r.systemProgram)r.prepareSystem();}
     const float dpi=GetDeviceCaps(dc,LOGPIXELSX)/96.f;
     bool held[256]={};
     V drift;
     auto last=Clock::now();
+    auto lastSave=last;
+    EXECUTION_STATE powerState=0;
+    struct RestorePower { ~RestorePower(){SetThreadExecutionState(ES_CONTINUOUS);} } restorePower;
     ShowWindow(hwnd,SW_SHOW);SetForegroundWindow(hwnd);
-    auto key=[](int code){return (GetAsyncKeyState(code)&0x8000)!=0;};
+    SetPropW(hwnd,L"Voyage.Ready",reinterpret_cast<HANDLE>(1));
+    auto key=[&](int code){return GetForegroundWindow()==hwnd && (GetAsyncKeyState(code)&0x8000)!=0;};
     auto tap=[&](int code){
         bool down=key(code),edge=down&&!held[code];
         held[code]=down;return edge;
@@ -127,20 +167,32 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
     while(true){
         MSG msg;
         while(PeekMessage(&msg,nullptr,0,0,PM_REMOVE)){
-            if(msg.message==WM_QUIT)return;
+            if(msg.message==WM_QUIT){persist();return;}
             TranslateMessage(&msg);DispatchMessage(&msg);
         }
-        if((GetForegroundWindow()!=hwnd&&!opt.frames)||IsIconic(hwnd)){
+        EXECUTION_STATE desiredPower=ES_CONTINUOUS;
+        if(id==light::scene && !paused && !manual && phase<1.){
+            desiredPower|=ES_SYSTEM_REQUIRED;
+            if(!IsIconic(hwnd))desiredPower|=ES_DISPLAY_REQUIRED;
+        }
+        if(desiredPower!=powerState){SetThreadExecutionState(desiredPower);powerState=desiredPower;}
+        if(id==light::scene && IsIconic(hwnd)){
+            double tick=elapsed(last);last=Clock::now();
+            if(!paused&&!manual){phase=light::advance(phase,tick,opt.rate);anim=phase*light::seconds;}
+            if(!scripted&&elapsed(lastSave)>15.){persist();lastSave=Clock::now();}
+            Sleep(50);continue;
+        }
+        if((id!=light::scene||manual) && ((GetForegroundWindow()!=hwnd&&!opt.frames)||IsIconic(hwnd))){
             regainedFocus=true;
             WaitMessage();last=Clock::now();continue;
         }
-        double dt=std::min(.075,elapsed(last));last=Clock::now();
+        double wallDt=elapsed(last),dt=std::min(.075,wallDt);last=Clock::now();
         int command=panel.command;
         panel.command=0;
         auto action=[&](int code){return tap(code)||code==command;};
         bool wasOpen=panel.open;
         if(action(VK_ESCAPE)){
-            if(!panel.help)return;
+            if(!panel.help){persist();return;}
             panel.toggle(true);
         }
         if(gui::Overlay::enabled){
@@ -148,15 +200,33 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
             if(action(VK_TAB))panel.toggle(false);
         }
         int oldID=id,oldQuality=opt.quality,oldMorph=opt.morph,oldStellar=opt.stellar;
+        double previousRate=opt.rate;
         bool wasManual=manual,wasPaused=paused,wasReturning=returning>0.;
         int jump=-1;
+        double lightSeek=-1.;
         for(int i=0;i<=countScenes;i++)if(action('1'+i))jump=i;
+        if(action('7')){jump=light::scene;lightSeek=0.;}
+        if(action('R') && id==light::scene){jump=light::scene;lightSeek=light::loadProgress();}
+        if(command==gui::normalLightSpeed)opt.rate=1.;
         if(command>=gui::selectBody && command<gui::selectBody+sol::count)
             jump=countScenes+command-gui::selectBody;
+        if(command>=gui::selectEncounter && command<gui::selectEncounter+light::count){
+            jump=light::scene;lightSeek=light::previewTime(command-gui::selectEncounter)/light::seconds;
+        }
         int step=int(action(VK_NEXT))-int(action(VK_PRIOR));
-        if(step&&id>=countScenes)jump=countScenes+(id-countScenes+step+sol::count)%sol::count;
+        if(step&&id==light::scene){
+            jump=light::scene;lightSeek=light::previewTime(light::adjacent(phase*light::seconds,step))/light::seconds;
+        }else if(step&&id>=countScenes)jump=countScenes+(id-countScenes+step+sol::count)%sol::count;
         if(jump>=0){
+            persist();
             id=jump;anim=phase=returning=0;manual=false;drift={};cam=pose(id,phase);history=0;
+            if(id==light::scene){
+                phase=std::max(0.,lightSeek);anim=phase*light::seconds;cam=pose(id,phase);
+                if(oldID!=light::scene || lightSeek==0.)opt.rate=1.;
+                if(lightSeek==0.)paused=false;
+                if(!r.systemProgram)r.prepareSystem();
+                last=Clock::now();
+            }
         }
         if(action(VK_SPACE))paused=!paused;
         if(action('M')){
@@ -165,7 +235,7 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
         }
         bool seeking=panel.seekTo>=0.||panel.dragging;
         if(panel.seekTo>=0.){
-            phase=std::min(.999999,panel.seekTo);panel.seekTo=-1.;
+            phase=std::min(id==light::scene?1.:.999999,panel.seekTo);panel.seekTo=-1.;
             anim=phase*secondsFor(id);manual=false;drift={};returning=0.;history=0;
         }
         if(wasOpen!=panel.open){
@@ -185,7 +255,11 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
         RECT rect;GetClientRect(hwnd,&rect);
         int w=rect.right,h=rect.bottom;
         if(!w||!h)continue;
-        if(!paused&&!seeking)anim+=dt*opt.rate;
+        if(id==light::scene){
+            if(!wasPaused&&!wasManual&&!seeking&&jump<0)
+                phase=light::advance(phase,wallDt,previousRate);
+            anim=phase*light::seconds;
+        }else if(!paused&&!seeking)anim+=dt*opt.rate;
         if(returning>0.){
             returning=std::max(0.,returning-dt/1.6);
             cam=pose(id,phase);
@@ -193,13 +267,15 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
             POINT pt{w/2,h/2},cursor;ClientToScreen(hwnd,&pt);GetCursorPos(&cursor);
             if(id>=countScenes&&key('H'))cam.focus({},dt);
             else if(id<3 && key('H'))cam.focus(host,dt);
-            else if(key('F'))cam.focus(id>=countScenes?sol::center(id-countScenes):focusTarget(id),dt);
+            else if(key('F'))cam.focus(id==light::scene?light::center(light::bodies[light::tracked(anim)]):
+                                      id>=countScenes?sol::center(id-countScenes):focusTarget(id),dt);
             else if(!panel.open&&!recenter)cam.turn((cursor.x-pt.x)*.0015,(pt.y-cursor.y)*.0015);
             if(!panel.open)SetCursorPos(pt.x,pt.y);
             velocity=std::clamp(velocity*pow(1.35,wheel),.005,100.);
             V request=cam.front*(key('W')-key('S'))+cam.right*(key('D')-key('A'))+cam.up*(key('E')-key('C'));
             double throttle=velocity*(key(VK_SHIFT)?5:1);
             if(id<3)moveCloudCamera(cam,drift,request,throttle,dt);
+            else if(id==light::scene)sol::move(cam,drift,request,throttle,dt,light::center);
             else if(id>=countScenes)sol::move(cam,drift,request,throttle,dt);
             else{
                 drift=drift+(request.unit()*(speed[id]*throttle)-drift)*(1-exp(-6*dt));
@@ -211,8 +287,9 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
                 if(diff.length()<radius)cam.pos=center+diff.unit()*radius;
             }
         }else{
-            if(!paused&&!seeking)phase+=dt*opt.rate/secondsFor(id);
-            if(phase>=1&&id>=countScenes){
+            if(id!=light::scene&&!paused&&!seeking)phase+=dt*opt.rate/secondsFor(id);
+            if(id==light::scene)phase=std::min(1.,phase);
+            else if(phase>=1&&id>=countScenes){
                 if(id==countScenes+sol::Pluto)phase=1.;
                 else{
                     anim=(phase-1)*secondsFor(id);
@@ -222,6 +299,7 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
             cam=pose(id,phase);
         }
         wheel=0;
+        if(id==light::scene && !scripted && elapsed(lastSave)>15.){persist();lastSave=Clock::now();}
         double overlap=id<countScenes?overlapAfter(id):0.;
         double blend=manual||overlap==0.?0.:ease(1.-(1.-phase)*duration[id]/overlap);
         double back=ease(returning);
@@ -257,7 +335,10 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
             panel.draw(r,w,h,dpi,pointer,panelView(opt,id,phase,manual,paused));
         }
         if(!SwapBuffers(dc))throw runtime_error("Presentation failed");
-        if(opt.frames>0 && --opt.frames==0)return;
+        if(opt.frames>0 && --opt.frames==0){
+            if(id==light::scene)std::cout<<"Light-speed clock: "<<std::setprecision(12)<<anim<<" s; "<<opt.rate<<" c\n";
+            return;
+        }
     }
 }
 int main(int argc,char** argv)try{

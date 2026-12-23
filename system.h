@@ -109,23 +109,20 @@ inline double clearance(int i){
     // Bound the longest axis of the two elongated Martian satellites.
     return worlds[i].radius*((i==Phobos||i==Deimos)?1.21:1.);
 }
-inline void move(Camera& cam,V& drift,V request,double throttle,double dt){
+template<class Center> inline void move(Camera& cam,V& drift,V request,double throttle,double dt,Center locate){
     double limit=1.e15;
     for(int i=0;i<count;i++){
         double r=clearance(i);
-        limit=std::min(limit,std::max(.012*r,(cam.pos-center(i)).length()-.998*r));
+        limit=std::min(limit,std::max(.012*r,(cam.pos-locate(i)).length()-.998*r));
     }
     drift=drift+(request.unit()*(limit*.38*throttle)-drift)*(1.-exp(-6.*dt));
     if(drift.length()*dt>limit*.25)drift=drift.unit()*(limit*.25/dt);
     cam.pos=cam.pos+drift*dt;
     for(int i=0;i<count;i++){
-        V p=cam.pos-center(i);
+        V p=cam.pos-locate(i);
         double r=clearance(i)*1.015;
-        if(p.length()<r)cam.pos=center(i)+p.unit()*r;
+        if(p.length()<r)cam.pos=locate(i)+p.unit()*r;
     }
 }
+inline void move(Camera& cam,V& drift,V request,double throttle,double dt){move(cam,drift,request,throttle,dt,center);}
 }
-
-inline const char* shotName(int id){return id<countScenes?names[id]:sol::worlds[id-countScenes].name;}
-inline double secondsFor(int id){return id<countScenes?duration[id]:sol::worlds[id-countScenes].seconds;}
-inline Camera pose(int id,double phase){return id<countScenes?flight(id,phase):sol::flight(id-countScenes,phase);}

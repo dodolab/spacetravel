@@ -1,4 +1,4 @@
-#include "../system.h"
+#include "../light.h"
 #include <cassert>
 #include <iostream>
 

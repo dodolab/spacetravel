@@ -56,7 +56,7 @@ vec3 solarRadiance(vec3 d,out bool occulted){
     float shellHalf=sqrt(1.42*1.42-b*b);
     if(start>=shellHalf)return vec3(0.);
     float nearT=max(start,-shellHalf),farT=occulted?-sqrt(max(0.,1.-b*b)):shellHalf;
-    float t=clockTime*.3;
+    float t=clockTime*(lightFlight!=0?.006:.3);
     mat2 turn=spin(t*.011);
     vec3 tint=thermal(hostTemperature());
     if(stellar==0)tint*=vec3(1.,.62,.26);

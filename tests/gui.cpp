@@ -32,7 +32,7 @@ void testPanel(float scale){
     assert(click(260,600)==VK_ESCAPE);
     assert(click(264,26)==VK_TAB && click(450,26)==VK_TAB);
     assert(click(226,70)==VK_F1);
-    assert(click(216,109)=='6');
+    assert(click(160,109)=='6' && click(264,109)=='7');
     for(int i=0;i<sol::count;i++){
         view.id=countScenes+i;
         panel.hits.clear();
@@ -44,6 +44,12 @@ void testPanel(float scale){
         for(int group=0;group<3;group++)
             assert(click(50+99*group,270)==gui::selectBody+9*group);
     }
+    view.id=light::scene;view.elapsedSeconds=500;panel.hits.clear();paint.controls();
+    assert(click(55,109)=='1' && click(160,109)=='6' && click(264,109)=='7');
+    for(int i=1;i<light::count;i++)
+        assert(click(53+99*((i-1)%3),175+31*((i-1)/3))==gui::selectEncounter+i);
+    assert(click(50,270)=='7' && click(155,270)=='R' && click(264,270)==gui::normalLightSpeed);
+    assert(gui::timecode(21600)==L"6:00:00");
 
     panel.mouse(nullptr,WM_LBUTTONDOWN,at(164,324));
     assert(panel.dragging && std::abs(panel.seekTo-.5)<.01);

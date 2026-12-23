@@ -32,6 +32,17 @@ try {
         if ((Get-FileHash $file).Hash -ne (Get-FileHash $embedded).Hash) { throw 'Black-hole GUI render differs' }
     }
     Write-Host 'Black-hole wide view and both close approaches match the standalone GUI.'
+    foreach ($phase in '0','0.0087534618','0.022915585612','0.221265356035','0.911956573771','1') {
+        $file = "$shots\light-$phase.png"
+        $embedded = "$shots\light-embedded-$phase.png"
+        .\Voyage.exe --light-speed --phase $phase --samples 3 --width 640 --height 360 --capture $file
+        if ($LASTEXITCODE) { throw 'Light-speed baseline capture failed' }
+        $arguments = "--light-speed --phase $phase --samples 3 --width 640 --height 360 --capture `"$embedded`""
+        $process = Start-Process -FilePath $gui -WorkingDirectory $shots -ArgumentList $arguments -WindowStyle Hidden -PassThru -Wait
+        if ($process.ExitCode) { throw 'Embedded light-speed capture failed' }
+        if ((Get-FileHash $file).Hash -ne (Get-FileHash $embedded).Hash) { throw 'Light-speed GUI render differs' }
+    }
+    Write-Host 'Light-speed departure, Mercury, Earth, Saturn and Pluto match the standalone GUI.'
     # A transfer endpoint, its next start and the embedded render must agree.
     foreach ($shot in 'Jupiter','Io') {
         $phase = if ($shot -eq 'Io') { '0' } else { '1' }

@@ -4,6 +4,7 @@ layout(binding=14) uniform sampler2D cloudMap;
 layout(binding=15) uniform sampler2D cityMap;
 uniform int worldCount;
 uniform float epochs[8];
+uniform float spins[8];
 uniform vec3 offsets[8],materials[8],suns[8];
 layout(location=0) out vec4 color;
 layout(location=1) out vec4 path;
@@ -105,7 +106,7 @@ vec3 rock(int id,vec3 a,vec3 p,float detail,float coverage,vec3 sun){
 vec3 shade(int k,int id,vec3 n,vec3 p,vec3 sun,vec3 d,float footprint){
     float mu=sat(-dot(n,d)),nl=dot(n,sun);
     float motion=id==Earth?.018:id==Jupiter||id==Saturn?.029:.003;
-    float spinAngle=materials[k].z+motion*(clockTime-epochs[k]);
+    float spinAngle=materials[k].z+(lightFlight!=0?spins[k]*clockTime:motion*(clockTime-epochs[k]));
     p.xz=spin(spinAngle)*p.xz;
     vec2 uv=vec2(.5+atan(p.x,p.z)/(2.*PI),.5-asin(clamp(p.y,-1.,1.))/PI);
     bool mapped=id!=Charon&&id!=Titan;
@@ -116,7 +117,7 @@ vec3 shade(int k,int id,vec3 n,vec3 p,vec3 sun,vec3 d,float footprint){
     vec3 emission=vec3(0.);
     float light=max(nl,0.);
     if(id==Earth){
-        vec2 cloudUV=uv+vec2(.00035*clockTime,0.);
+        vec2 cloudUV=uv+vec2((lightFlight!=0?.00000002:.00035)*clockTime,0.);
         float cloud=pow(textureLod(cloudMap,cloudUV,lod).r,.58);
         float shadow=textureLod(cloudMap,cloudUV+vec2(.002,.0007),lod).r;
         float water=smoothstep(.005,.04,a.b-a.r);
@@ -145,7 +146,7 @@ vec3 shade(int k,int id,vec3 n,vec3 p,vec3 sun,vec3 d,float footprint){
         // Rough regolith has a shallower falloff towards the limb than clouds.
         light=mix(light,light/max(.1,mu+light),.44);
     }
-    return a*(light*.98+.0015)+emission;
+    return a*(light*.98+(lightFlight!=0?.0075:.0015))+emission;
 }
 vec3 world(int k,vec3 d,vec3 c){
     int id=int(materials[k].x);

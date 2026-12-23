@@ -8,6 +8,7 @@ using std::wstring;
 
 // Mouse actions reuse the same virtual keys as the flight controls.
 constexpr int seek=256,selectBody=257;
+constexpr int selectEncounter=selectBody+sol::count,normalLightSpeed=selectEncounter+light::count;
 constexpr int width=328,height=620,trackX=20,trackWidth=288;
 constexpr ARGB ink=0xffeff5fa,muted=0xffa8b9c9,accent=0xff88e1d3,
                surface=0xff1b2836,hover=0xff304354,selected=0xff1b4146;
@@ -21,6 +22,8 @@ struct View {
     double rate,ev;
     bool manual,paused,help=false,saved=false;
     int hot=0;
+    int elapsedSeconds=-1;
+    int encounter=-1;
     bool operator==(const View&)const=default;
 };
 struct Target {
@@ -35,7 +38,8 @@ inline wstring number(double x){
 }
 inline wstring timecode(int t){
     wchar_t buf[16];
-    std::swprintf(buf,16,L"%d:%02d",t/60,t%60);
+    if(t>=3600)std::swprintf(buf,16,L"%d:%02d:%02d",t/3600,t/60%60,t%60);
+    else std::swprintf(buf,16,L"%d:%02d",t/60,t%60);
     return buf;
 }
 
@@ -102,10 +106,27 @@ struct Painter {
         }
     }
     void controls(){
-        bool solar=v.id>=countScenes;
-        button(solar?'1':0,{18,95,143,26},L"Deep space",!solar);
-        button('6',{167,95,143,26},L"Solar System   6",solar);
-        if(solar){
+        bool voyage=v.id==light::scene,solar=v.id>=countScenes&&!voyage;
+        double travel=v.elapsedSeconds>=0?v.elapsedSeconds:double(v.progress)*light::seconds/trackWidth;
+        button(solar||voyage?'1':0,{18,95,94,26},L"Deep space",!solar&&!voyage);
+        button('6',{117,95,94,26},L"Solar   6",solar);
+        button('7',{216,95,94,26},L"Light   7",voyage);
+        if(voyage){
+            int tracked=v.encounter>=0?v.encounter:light::tracked(travel);
+            string name=sol::worlds[light::bodies[tracked]].name;
+            button(VK_PRIOR,{18,127,39,30},L"\u2039");
+            button(VK_NEXT,{271,127,39,30},L"\u203a");
+            text(travel>=light::seconds?L"Voyage complete":L"Passed: "+wstring(name.begin(),name.end()),
+                 {59,126,210,30},16,accent,StringAlignmentCenter,true);
+            for(int i=1;i<light::count;i++){
+                string body=sol::worlds[light::bodies[i]].name;
+                button(selectEncounter+i,{18.f+99*((i-1)%3),162.f+31*((i-1)/3),94,28},
+                       wstring(body.begin(),body.end()),i==tracked);
+            }
+            button('7',{18,257,94,27},L"Restart");
+            button('R',{117,257,94,27},L"Resume");
+            button(normalLightSpeed,{216,257,94,27},L"1 c",v.rate==1.);
+        }else if(solar){
             int n=v.id-countScenes;
             auto label=[](int i){
                 string name=sol::worlds[i].name;
@@ -130,10 +151,10 @@ struct Painter {
             text(destinations[i],{58,y,210,31},14,i==v.id?accent:ink);
             if(i==v.id)box({289,y+12,7,7},accent,4);
         }
-        text(v.manual?L"Free flight":loopsScene(v.id)?L"Endless cinematic":L"Cinematic tour",
+        text(v.manual?L"Free flight":voyage?L"Light-speed voyage":loopsScene(v.id)?L"Endless cinematic":L"Cinematic tour",
              {19,290,155,24},13,muted);
         int seconds=int(secondsFor(v.id));
-        text(timecode(v.progress*seconds/trackWidth)+L"  /  "+timecode(seconds),
+        text(timecode(voyage?int(travel):v.progress*seconds/trackWidth)+L"  /  "+timecode(seconds),
              {167,290,143,24},13,muted,StringAlignmentFar);
         hits.push_back({seek,{15,314,298,20}});
         box({trackX,322,trackWidth,4},hover,2);
@@ -144,9 +165,15 @@ struct Painter {
         button(VK_F12,{214,341,96,34},v.saved?L"Saved":L"Capture",v.saved);
         heading(L"IMAGE & TIME",389);
         setting(415,L"Quality",0,'Q',qualities[v.quality]);
-        setting(450,L"Time rate",VK_OEM_4,VK_OEM_6,number(v.rate)+L"\u00d7");
+        setting(450,voyage?L"Route speed":L"Time rate",VK_OEM_4,VK_OEM_6,number(v.rate)+(voyage?L" c":L"\u00d7"));
         setting(485,L"Exposure",VK_OEM_MINUS,VK_OEM_PLUS,number(v.ev)+L" EV");
-        if(solar){
+        if(voyage){
+            heading(L"FLIGHT TELEMETRY",520);
+            double distance=light::route().position(travel).length()/light::au;
+            text(L"From Sun: "+number(distance)+L" AU",{19,542,294,22},13,ink);
+            text(L"Remaining "+timecode(std::max(0,int(light::seconds-travel)))+L"  \u00b7  Planned orbits",
+                 {19,565,294,22},12,muted);
+        }else if(solar){
             auto& body=sol::worlds[v.id-countScenes];
             string parent=sol::worlds[body.parent].name;
             wstring type=body.parent?L"Moon of "+wstring(parent.begin(),parent.end()):
@@ -178,7 +205,7 @@ struct Painter {
         };
         group(L"TOUR & DISPLAY");
         row(L"1 \u2013 5",L"Deep space destinations");
-        row(L"6",L"Sun to Pluto tour");
+        row(L"6 / 7",L"Solar / light-speed tour");
         row(L"PgUp / PgDn",L"Previous / next body");
         row(L"Space",L"Pause / resume time");
         row(L"M",L"Manual / auto tour");
@@ -199,7 +226,7 @@ struct Painter {
         row(L"Wheel",L"Adjust flight speed");
         row(L"Hold Shift",L"Boost speed 5\u00d7");
         row(L"Hold F",L"Track current subject");
-        row(L"Hold H",L"Track home star (1\u20133, 6)");
+        row(L"Hold H",L"Track home star (1\u20133, 6\u20137)");
     }
 };
 
@@ -261,10 +288,11 @@ struct Overlay {
         if(!enabled)return;
         auto now=GetTickCount64();
         view.saved=now<savedUntil;
-        if(!open && !view.saved && now>=hintUntil)return;
-        scale=std::min({dpi,(w-8.f)/width,(h-8.f)/height});
+        if(!open && view.id!=light::scene && !view.saved && now>=hintUntil)return;
+        int panelHeight=open?height:40;
+        scale=std::min({dpi,(w-8.f)/width,(h-8.f)/panelHeight});
         if(scale<=0)return;
-        margin=std::max(0,int(std::min({16*scale,(w-width*scale)/2,(h-height*scale)/2})));
+        margin=std::max(0,int(std::min({16*scale,(w-width*scale)/2,(h-panelHeight*scale)/2})));
         view.help=help;
         view.hot=!open?0:dragging?seek:hit(pointer.x,pointer.y);
         int pw=int(ceil(width*scale)),ph=int(ceil((open?height:40)*scale));
@@ -288,9 +316,17 @@ struct Overlay {
                 }else{
                     RectF bounds{0,0,width,40};
                     panel.box(bounds,0xe50a131e,10);
-                    panel.text(view.saved?L"Screenshot saved to captures":
-                        L"Right-click for controls    \u00b7    F1 for key map",
-                        bounds,13,ink,StringAlignmentCenter,true);
+                    wstring message=L"Right-click for controls    \u00b7    F1 for key map";
+                    if(view.id==light::scene){
+                        double time=std::max(0,view.elapsedSeconds);
+                        int passed=view.encounter>=0?view.encounter:light::tracked(time);
+                        int next=std::min(passed+1,light::count-1);string name=sol::worlds[light::bodies[next]].name;
+                        int eta=std::max(0,int(light::route().encounters[next]-time));
+                        message=view.manual?L"Manual flight  \u00b7  Route paused":time>=light::seconds?L"6-hour voyage complete":
+                            (view.paused?L"Paused":number(view.rate)+L" c")+L"  \u00b7  "+
+                            (passed==light::count-1?L"Beyond Pluto":wstring(name.begin(),name.end())+L"  \u00b7  ETA "+timecode(eta));
+                    }
+                    panel.text(view.saved?L"Screenshot saved to captures":message,bounds,13,ink,StringAlignmentCenter,true);
                 }
             }
             if(tw!=pw||th!=ph){

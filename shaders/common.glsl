@@ -6,6 +6,7 @@ uniform vec3 diskEye;
 uniform float diskScale,diskVisibility;
 uniform int scene,quality,iteration,seed,morph,stellar;
 uniform float clockTime;
+uniform int lightFlight;
 const float PI=3.14159265;
 float sq(float x){return x*x;}
 float sat(float x){return clamp(x,0.,1.);}

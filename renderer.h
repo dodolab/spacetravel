@@ -13,7 +13,8 @@
 #include <fstream>
 #include <filesystem>
 #include <stdexcept>
-#include "system.h"
+#include "light.h"
+#include "orbits.h"
 
 namespace fs=std::filesystem;
 using std::string;
@@ -114,7 +115,8 @@ struct Renderer: GL {
         sum=program("sum.frag"),post=program("post.frag");
     // Texture units 1..5: scene color, local extinction, sum, PNG, disk extinction.
     GLuint tex[5],targets[3];
-    GLuint systemProgram=0,maps[sol::count]={};
+    GLuint systemProgram=0,orbitProgram=0,maps[sol::count]={};
+    double orbitOpacity=1.;
     static void coverageMask(BYTE* pixels,int width,int height){
         // Partial flyby mosaics use black for unmapped terrain. Feather
         // inwards in map space, before generating mip levels. Reject isolated
@@ -169,6 +171,7 @@ struct Renderer: GL {
         // One load when the route is first selected; avoid blocking a moving
         // camera for JPEG decode, mask reconstruction or mip generation.
         systemProgram=program("system.frag");
+        orbitProgram=program("orbits.frag","orbits.vert");
         ActiveTexture(GL_TEXTURE6);
         for(int i=1;i<sol::count;i++){
             const char* name=sol::worlds[i].map;
@@ -177,13 +180,20 @@ struct Renderer: GL {
         ActiveTexture(GL_TEXTURE14);loadMap("earth_clouds");
         ActiveTexture(GL_TEXTURE15);loadMap("earth_nightmap");
     }
-    void systemUniforms(const Camera& cam){
+    void systemUniforms(const Camera& cam,bool physical=false){
         // Keep only resolved worlds; send the nearest surfaces last so the
         // fragment shader can composite transparent rings and haze in order.
         struct Visible { int id; double distance; };
         std::vector<Visible> visible;
         for(int i=1;i<sol::count;i++){
-            double distance=(sol::center(i)-cam.pos).length();
+            V delta=(physical?light::center(i):sol::center(i))-cam.pos;
+            double distance=delta.length();
+            if(physical){
+                double bound=sol::worlds[i].radius*2.7,z=delta.dot(cam.front),aspect=double(w)/h;
+                double horizontal=cam.lens*aspect;
+                if(z<-bound || std::abs(delta.dot(cam.right))>z*horizontal+bound*sqrt(1.+horizontal*horizontal) ||
+                   std::abs(delta.dot(cam.up))>z*cam.lens+bound*sqrt(1.+cam.lens*cam.lens))continue;
+            }
             if(sol::worlds[i].radius*h>.6*cam.lens*distance)visible.push_back({i,distance});
         }
         std::sort(visible.begin(),visible.end(),[](auto a,auto b){return a.distance>b.distance;});
@@ -195,14 +205,44 @@ struct Renderer: GL {
             int i=visible[k].id;
             auto& body=sol::worlds[i];
             string index="["+std::to_string(k)+"]";
-            V center=sol::center(i);
+            V center=physical?light::center(i):sol::center(i);
             set(("offsets"+index).c_str(),(cam.pos-center)*(1./body.radius));
             set(("materials"+index).c_str(),V{double(i),body.tilt,body.meridian});
             set(("epochs"+index).c_str(),sol::start(i));
+            set(("spins"+index).c_str(),light::spin(i));
+            set(("radii"+index).c_str(),body.radius);
             set(("suns"+index).c_str(),center.unit()*-1.);
             ActiveTexture(GL_TEXTURE6+k);
             glBindTexture(GL_TEXTURE_2D,maps[i]);
         }
+    }
+    void drawOrbits(const Camera& cam,bool aligned){
+        glBegin(GL_QUADS);
+        for(int i=1;i<sol::count;i++){
+            auto circle=orbits::circle(i,aligned);
+            double distance=(circle.origin-cam.pos).length();
+            double pixels=circle.radius*h/(2.*cam.lens*std::max(1.,distance));
+            double opacity=orbitOpacity*(sol::worlds[i].parent==sol::Sun?.32:.38)*ease((pixels-2.)/4.);
+            if(opacity<=0.)continue;
+            V color=orbits::tint(i);
+            for(const auto& line:orbits::project(circle,cam,w,h)){
+                double ax=line.a.x/(line.a.z*cam.lens)*h/w,ay=line.a.y/(line.a.z*cam.lens);
+                double bx=line.b.x/(line.b.z*cam.lens)*h/w,by=line.b.y/(line.b.z*cam.lens);
+                double dx=(bx-ax)*w*.5,dy=(by-ay)*h*.5,length=sqrt(dx*dx+dy*dy);
+                if(length<1e-8)continue;
+                double ox=-dy/length*2.2/w,oy=dx/length*2.2/h;
+                auto vertex=[&](double x,double y,double z,double sign){
+                    double fade=.45+.55/(1.+z/(2.*circle.radius));
+                    glColor4d(color.x,color.y,color.z,opacity*fade);
+                    glTexCoord2d(sign*1.1,z);
+                    double depth=z/light::au;
+                    glVertex4d((x+sign*ox)*depth,(y+sign*oy)*depth,0.,depth);
+                };
+                vertex(ax,ay,line.a.z,-1.);vertex(bx,by,line.b.z,-1.);
+                vertex(bx,by,line.b.z,1.);vertex(ax,ay,line.a.z,1.);
+            }
+        }
+        glEnd();glColor4f(1,1,1,1);
     }
     int w=0,h=0;
     Renderer(int seed) {
@@ -267,16 +307,24 @@ struct Renderer: GL {
                 set("diskVisibility",diskVisibility);
             }
             set("iteration",index);set("morph",s.morph);set("stellar",s.stellar);
+            set("lightFlight",int(id==light::scene));
         };
         BindFramebuffer(GL_FRAMEBUFFER,targets[0]);
         GLenum mrt[]={GL_COLOR_ATTACHMENT0,GL_COLOR_ATTACHMENT1,GL_COLOR_ATTACHMENT2};
         DrawBuffers(connected?3:2,mrt);
         if(id>=countScenes){
             if(!systemProgram)prepareSystem();
-            use(systemProgram);uniforms();systemUniforms(cam);
-            set("clockTime",sol::start(id-countScenes)+time);
+            use(systemProgram);uniforms();systemUniforms(cam,id==light::scene);
+            set("clockTime",id==light::scene?time:sol::start(id-countScenes)+time);
         }else {use(scene);uniforms();}
         triangle();
+        if(id>=countScenes && orbitOpacity>0.){
+            DrawBuffers(1,mrt);
+            use(orbitProgram);uniforms();systemUniforms(cam,id==light::scene);
+            glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+            drawOrbits(cam,id==light::scene);
+            glDisable(GL_BLEND);DrawBuffers(2,mrt);
+        }
         glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE);
         if((connected && reveal>0.) || id==4){
             // Neither extinction texture can be attached during the catalog passes.
