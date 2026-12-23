@@ -130,7 +130,8 @@ struct Painter {
             text(destinations[i],{58,y,210,31},14,i==v.id?accent:ink);
             if(i==v.id)box({289,y+12,7,7},accent,4);
         }
-        text(v.manual?L"Free flight":L"Cinematic tour",{19,290,155,24},13,muted);
+        text(v.manual?L"Free flight":loopsScene(v.id)?L"Endless cinematic":L"Cinematic tour",
+             {19,290,155,24},13,muted);
         int seconds=int(secondsFor(v.id));
         text(timecode(v.progress*seconds/trackWidth)+L"  /  "+timecode(seconds),
              {167,290,143,24},13,muted,StringAlignmentFar);
@@ -154,6 +155,10 @@ struct Painter {
             text(type+L"   \u00b7   Radius "+std::to_wstring(int(body.radius+.5))+L" km",{19,521,294,27},14,accent);
             text(L"Maps: Solar System Scope (CC BY 4.0),",{19,548,298,18},12,muted);
             text(L"NASA / JPL, USGS   \u00b7   Simulated positions",{19,566,298,18},12,muted);
+        }else if(v.id==3){
+            heading(L"ENDLESS BLACK HOLE",520);
+            text(L"Wide orbit, ring details, disk flyby",{19,542,294,22},13,ink);
+            text(L"4-minute loop  \u00b7  Press 1-3 or 5 to leave",{19,565,294,22},12,muted);
         }else{
             setting(520,L"Galaxy shape",0,'G',galaxies[v.morph]);
             setting(555,L"Star color",0,'T',spectra[v.stellar]);

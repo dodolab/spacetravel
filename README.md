@@ -51,7 +51,11 @@ If Windows has the previous binary open, build and run a second copy with `.\bui
 
 In the GUI, click a destination to restart it or drag the timeline to jump to a particular view. Seeking leaves manual mode and respects pause. **Manual** releases the flight path and captures the mouse. Right-click to use the panel again. The **Capture** button and **F12** save the scene without controls. **Esc** closes an open key map before it exits the app.
 
-The five legs play in order, then loop in about 4 minutes 30 seconds. **The star, nebula and galaxy share one space.** The camera pulls back from the star, crosses its cloud, rises above the spiral arm and turns back toward the disk. Start at `--scene 1 --phase 0.64` for stellar departure or `--scene 2 --phase 0.60` for galactic ascent. The remaining three transitions use 3.6-second dissolves.
+**Black hole: double-click `Black-Hole.cmd`, click Black hole or press 4.** A four-minute cinematic flight repeats indefinitely: diagonal views, extreme close approaches to the lensed ring, low passes over the disk and a gradual pullback. The innermost gas, including its large knots, completes a visible lap in about 1–2 seconds; outer structures drift slowly. Sparse, faint debris and translucent blue-gray gas clouds with warmer illuminated folds support the sense of scale. Camera motion and zoom join smoothly at the loop boundary while the gas and debris keep moving. Press **Tab** to hide the controls, **Space** to pause, or **1–3 / 5 / 6** to leave. Start directly with `.\voyage-gui.exe --scene 4` or `.\Voyage.exe --scene 4`.
+
+![Wide orbit, ring close-up, reverse diagonal and disk flyby](stills/black-hole.jpg)
+
+**The star, nebula and galaxy share one space.** The camera pulls back from the star, crosses its cloud, rises above the spiral arm and turns back toward the disk. Start at `--scene 1 --phase 0.64` for stellar departure or `--scene 2 --phase 0.60` for galactic ascent. The tour reaches the black hole and stays in its endless flight. Interstellar drift remains available with **5**; it dissolves back to the star. The galaxy-to-hole and drift-to-star transitions use 3.6-second dissolves.
 
 - **1–5:** restart at the star, nebula, galaxy, black hole or interstellar drift.
 - **M:** enter free flight at the current pose; press again to dissolve back to the flight path.
@@ -76,7 +80,7 @@ All options are optional. The first frame of the tour is a warm stellar encounte
 - `--bench N` measures N frames per scene without presentation. `--frames N` stops live playback after N presented frames.
 
 ```powershell
-.\Voyage.exe --scene 4 --phase 0.57 --quality 2 --width 3840 --height 2160 --samples 32 --capture out/shadow.png
+.\Voyage.exe --scene 4 --phase 0.25 --quality 2 --width 3840 --height 2160 --samples 32 --capture out/shadow.png
 .\Voyage.exe --all --samples 4 --width 960 --height 540 --capture out/review
 .\stills.ps1
 .\verify.ps1
@@ -86,6 +90,8 @@ All options are optional. The first frame of the tour is a warm stellar encounte
 `stills.ps1` reproduces the eight 1080p PNGs; pass `-Only 'cavity','ascent'` to render a subset. `verify.ps1` checks distinct nonblank frames, repeatability, seed variation, morphology and identical endpoints at both continuous boundaries on the local GPU. Both scripts require PowerShell with local script execution enabled. No script is necessary for playback.
 
 For the CPU-only camera tests, run `g++ -std=c++20 -O2 -static tests/flight.cpp -o check-flight.exe` followed by `.\check-flight.exe`.
+
+For GPU checks of inner/outer gas motion, sparse debris, volumetric clouds, repeatability, particle occlusion and long-session animation at a fixed camera pose, run `g++ -std=c++20 -O2 -static tests/hole.cpp -o check-hole.exe -lopengl32 -lgdi32 -lgdiplus -luser32 -lshlwapi` followed by `.\check-hole.exe`. Run from this directory so the test can load the shaders.
 
 For panel layout and interaction checks, run `g++ -std=c++20 -O2 -static tests/gui.cpp -o check-gui.exe -lgdiplus -lgdi32 -luser32` followed by `.\check-gui.exe`. After building both executables, run `.\tests\gui-captures.ps1` to render both panels from outside the shader folder and compare a clean GUI capture with the HUD-free version. To render documentation images with the controls intentionally included, add `--preview-ui flight` or `--preview-ui keys` to a single `--capture` using `voyage-gui.exe`.
 

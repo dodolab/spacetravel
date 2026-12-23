@@ -11,7 +11,7 @@ try {
     foreach ($mode in 'clean','flight','keys') {
         $arguments = "$common --capture `"$shots\$mode.png`""
         if ($mode -ne 'clean') { $arguments += " --preview-ui $mode" }
-        $process = Start-Process -FilePath $gui -WorkingDirectory $shots -ArgumentList $arguments -PassThru -Wait
+        $process = Start-Process -FilePath $gui -WorkingDirectory $shots -ArgumentList $arguments -WindowStyle Hidden -PassThru -Wait
         if ($process.ExitCode) { throw "GUI capture failed: $mode" }
     }
     $hashes = foreach ($name in 'baseline','clean','flight','keys') {
@@ -20,6 +20,18 @@ try {
     if ($hashes[0] -ne $hashes[1]) { throw 'GUI changed the clean capture' }
     if (($hashes | Sort-Object -Unique).Count -ne 3) { throw 'Missing or duplicate panel' }
     Write-Host 'Both panels rendered; clean capture identical to HUD-free build.'
+    # Check the embedded lens shader and its cinematic post-processing too.
+    foreach ($phase in '0','0.25','0.75') {
+        $file = "$shots\hole-$phase.png"
+        $embedded = "$shots\hole-embedded-$phase.png"
+        .\Voyage.exe --scene 4 --phase $phase --samples 3 --width 640 --height 360 --capture $file
+        if ($LASTEXITCODE) { throw 'Black-hole baseline capture failed' }
+        $arguments = "--scene 4 --phase $phase --samples 3 --width 640 --height 360 --capture `"$embedded`""
+        $process = Start-Process -FilePath $gui -WorkingDirectory $shots -ArgumentList $arguments -WindowStyle Hidden -PassThru -Wait
+        if ($process.ExitCode) { throw 'Embedded black-hole capture failed' }
+        if ((Get-FileHash $file).Hash -ne (Get-FileHash $embedded).Hash) { throw 'Black-hole GUI render differs' }
+    }
+    Write-Host 'Black-hole wide view and both close approaches match the standalone GUI.'
     # A transfer endpoint, its next start and the embedded render must agree.
     foreach ($shot in 'Jupiter','Io') {
         $phase = if ($shot -eq 'Io') { '0' } else { '1' }
@@ -27,7 +39,7 @@ try {
         if ($LASTEXITCODE) { throw "Solar shot failed: $shot" }
     }
     $arguments = "--body io --width 640 --height 360 --samples 2 --capture `"$shots\embedded.png`""
-    $process = Start-Process -FilePath $gui -WorkingDirectory $shots -ArgumentList $arguments -PassThru -Wait
+    $process = Start-Process -FilePath $gui -WorkingDirectory $shots -ArgumentList $arguments -WindowStyle Hidden -PassThru -Wait
     if ($process.ExitCode) { throw 'Embedded Solar System capture failed' }
     $hashes = foreach ($name in 'Jupiter','Io','embedded') {
         (Get-FileHash "$shots\$name.png").Hash

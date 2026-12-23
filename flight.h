@@ -49,7 +49,7 @@ struct Camera {
 };
 constexpr int countScenes=5;
 constexpr const char* names[]={"star","nebula","galaxy","hole","drift"};
-constexpr double duration[]={60,78,56,52,35};
+constexpr double duration[]={60,78,56,240,35};
 constexpr double speed[]={0.28,0.6,0.16,4.,0.48};
 constexpr V host{.36,.49,1.23};
 constexpr V planet{.1,-.53,-1.};
@@ -63,8 +63,19 @@ inline V diskPosition(V pos){return cloudAnchor+pos*(1./diskScale);}
 inline V cloudPosition(V pos){return (pos-cloudAnchor)*diskScale;}
 constexpr V cloudEntry{-.96,-.18,4.8};
 constexpr V entryHeading{.28,.14,-1};
-constexpr double overlapAfter(int scene){return scene<2?0.:3.6;}
+// The black-hole flight closes on itself instead of dissolving into drift.
+constexpr bool loopsScene(int scene){return scene==3;}
+constexpr double overlapAfter(int scene){return scene<2||loopsScene(scene)?0.:3.6;}
 constexpr V focusTarget(int scene){return scene<2?host:scene==2?nucleus:scene==4?planet:V{};}
+inline void advanceDeepSpace(int& scene,double& phase,double& clock){
+    if(phase<1.)return;
+    if(loopsScene(scene))phase-=floor(phase);
+    else{
+        clock=overlapAfter(scene)+(phase-1.)*duration[scene];
+        scene=(scene+1)%countScenes;
+        phase=clock/duration[scene];
+    }
+}
 
 inline void moveCloudCamera(Camera& cam,V& drift,V request,double throttle,double dt){
     // Cap displacement as well as target speed: inertial drift from the cloud
@@ -135,19 +146,50 @@ inline Camera cloudFlight(double seconds){
     V look=(heading*(1.-track)-dir*track).unit()*(1.-wide)+end.front*wide;
     return {p,p+look,roll-.12*u+.27*sin(3.141592653589793*u),59-14*u};
 }
+inline Camera blackHoleFlight(double phase){
+    // Periodic cubic B-spline: position, framing and their first two derivatives
+    // agree at the seam. Log distance gives a gradual photographic dolly.
+    struct Shot { double distance,pitch,roll,fov,pan,lift; };
+    static constexpr Shot shots[]={
+        {42,.22,-.42,41, .015, .015}, // diagonal silhouette
+        {29,.16,-.32,38, .025, .025},
+        {17,.13,-.15,32,-.055, .065}, // approach the upper lensed branch
+        {9.2,.12, .12,23,-.185, .175}, // macro: shadow edge and hot filaments
+        {12.5,.11,.22,30,-.115, .050},
+        {25,.12, .39,40, .015,-.015}, // pull back along the disk
+        {44,.26, .48,43, .020, .010}, // reverse diagonal, whole disk
+        {28,.24, .26,37, .025, .025},
+        {15,.16, .02,29, .145, .110}, // opposite side of the photon ring
+        {9.8,.12,-.20,24, .205,-.085}, // low pass through dust and filaments
+        {17,.13,-.39,33, .090,-.040},
+        {30,.18,-.46,40, .020, .005}
+    };
+    constexpr int n=int(sizeof(shots)/sizeof(shots[0]));
+    double loop=phase-floor(phase),u=loop*n;
+    int k=int(floor(u));
+    double t=u-k,s=1.-t;
+    double weights[]={s*s*s/6.,(3*t*t*t-6*t*t+4)/6.,
+                      (-3*t*t*t+3*t*t+3*t+1)/6.,t*t*t/6.};
+    Shot a{};
+    for(int i=0;i<4;i++){
+        const auto& b=shots[(k+i+n-1)%n];
+        double w=weights[i];
+        a.distance+=w*log(b.distance);a.pitch+=w*b.pitch;
+        a.roll+=w*b.roll;a.fov+=w*b.fov;a.pan+=w*b.pan;a.lift+=w*b.lift;
+    }
+    double yaw=-1.85+6.283185307179586*loop,r=exp(a.distance);
+    V p={r*cos(a.pitch)*sin(yaw),r*sin(a.pitch),r*cos(a.pitch)*cos(yaw)};
+    Camera c(p,{},a.roll,a.fov);
+    c.turn(a.pan,a.lift);
+    return c;
+}
 inline Camera flight(int scene,double phase) {
     double t=0.26*phase+0.74*ease(phase);
     switch(scene) {
     case 0:return stellarFlight(phase*duration[0]);
     case 1:return cloudFlight(phase*duration[1]);
     case 2:return galaxyFlight(phase);
-    case 3: {
-        double a=-1.72+3.85*t, d=33-17*sin(2.95*t);
-        V p={d*sin(a),d*(.28+.216*cos(5.50*t)),d*cos(a)};
-        Camera c(p,{0,0,0},.135-.31*t,41);
-        c.turn(.085*cos(4*t),-.025);
-        return c;
-    }
+    case 3:return blackHoleFlight(phase);
     default: {
         V p={-3.4+10.35*t,.5-.92*t,6.6-4.75*t};
         return {p,p+V{.03-.21*t,.11+.09*t,-1},-.21+.13*t,54};

@@ -9,7 +9,7 @@ try {
         @{scene=2; phase='0.75'; name='ascent'},
         @{scene=3; phase='0.31'; name='spiral'},
         @{scene=3; phase='0.86'; name='crossing'},
-        @{scene=4; phase='0.57'; name='shadow'},
+        @{scene=4; phase='0.25'; name='shadow'},
         @{scene=5; phase='0.29'; name='drift'}
     )
     foreach ($shot in $shots) {

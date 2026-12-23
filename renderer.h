@@ -40,6 +40,7 @@ struct GL {
     ENTRY(USEPROGRAM,UseProgram);
     ENTRY(UNIFORM1I,Uniform1i);
     ENTRY(UNIFORM1F,Uniform1f);
+    ENTRY(UNIFORM1D,Uniform1d);
     ENTRY(UNIFORM3F,Uniform3f);
     ENTRY(GETUNIFORMLOCATION,GetUniformLocation);
     ENTRY(GENFRAMEBUFFERS,GenFramebuffers);
@@ -79,7 +80,8 @@ struct GL {
         GLint ok;
         auto add=[&](GLenum stage,const string& file){
             string src="#version 450 compatibility\n";
-            if(file=="scene.frag" || file=="system.frag" || file=="stars.vert")src+=read("common.glsl")+"\n";
+            if(file=="scene.frag" || file=="system.frag" || file=="stars.vert" ||
+               file=="debris.vert" || file=="debris.frag")src+=read("common.glsl")+"\n";
             if(file=="system.frag")src+=read("sky.glsl")+"\n"+read("solar.glsl")+"\n";
             if(file=="scene.frag") for(auto path:{"sky.glsl","solar.glsl","volume.glsl","lens.glsl"})
                 src+=read(path)+"\n";
@@ -106,7 +108,9 @@ struct Settings {
     double ev=0;
 };
 struct Renderer: GL {
+    static constexpr int dustCount=256,rockCount=24;
     GLuint scene=program("scene.frag"),stars=program("stars.frag","stars.vert"),
+        debris=program("debris.frag","debris.vert"),
         sum=program("sum.frag"),post=program("post.frag");
     // Texture units 1..5: scene color, local extinction, sum, PNG, disk extinction.
     GLuint tex[5],targets[3];
@@ -251,6 +255,10 @@ struct Renderer: GL {
         auto uniforms=[&](){
             set("eye",cam.pos);set("forwardDir",cam.front);set("rightDir",cam.right);set("upDir",cam.up);
             set("frame",V{double(w),double(h),cam.lens});set("clockTime",time);
+            if(id==3){
+                Uniform1d(GetUniformLocation(current,"holeTime"),time);
+                set("dustCount",dustCount);set("cloudAmount",1.);
+            }
             set("scene",connected?1:id);set("quality",s.quality);set("seed",s.seed);
             if(connected){
                 set("hostCenter",host);set("hostOffset",host-cam.pos);
@@ -285,15 +293,26 @@ struct Renderer: GL {
             FramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT1,GL_TEXTURE_2D,tex[1],0);
             FramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT2,GL_TEXTURE_2D,tex[4],0);
         }
+        if(id==3){
+            DrawBuffers(1,mrt);
+            FramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT1,GL_TEXTURE_2D,0,0);
+            FramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT2,GL_TEXTURE_2D,0,0);
+            glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+            use(debris);uniforms();
+            glDrawArrays(GL_POINTS,0,dustCount+rockCount);
+            FramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT1,GL_TEXTURE_2D,tex[1],0);
+            FramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT2,GL_TEXTURE_2D,tex[4],0);
+            glBlendFunc(GL_ONE,GL_ONE);
+        }
         BindFramebuffer(GL_FRAMEBUFFER,targets[1]);
         use(sum);set("weight",weight);triangle();
         glDisable(GL_BLEND);
     }
-    void finish(double ev,int outWidth=0,int outHeight=0) {
+    void finish(double ev,int outWidth=0,int outHeight=0,double cinematic=0.) {
         BindFramebuffer(GL_FRAMEBUFFER,outWidth?0:targets[2]);
         if(outWidth) glViewport(0,0,outWidth,outHeight);
         ActiveTexture(GL_TEXTURE3);GenerateMipmap(GL_TEXTURE_2D);
-        use(post);set("exposure",exp2(ev));triangle();
+        use(post);set("exposure",exp2(ev));set("cinematic",cinematic);triangle();
         if(auto e=glGetError()) throw runtime_error("OpenGL error "+std::to_string(e));
     }
     void save(const fs::path& path) {

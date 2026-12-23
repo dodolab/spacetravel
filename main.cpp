@@ -75,7 +75,7 @@ void offline(Renderer& r,Options& opt){
     auto frame=[&](int id,double t,int n){
         r.begin();
         for(int i=0;i<n;i++)r.sample(id,pose(id,t),secondsFor(id)*t,i,1./n,opt);
-        r.finish(opt.ev);
+        r.finish(opt.ev,0,0,id==3?1.:0.);
     };
     if(opt.benchmark){
         int n=opt.quality==2?2:1;
@@ -218,9 +218,7 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
                     anim=(phase-1)*secondsFor(id);
                     phase=anim/secondsFor(++id);
                 }
-            }else if(phase>=1){
-                anim=overlapAfter(id)+(phase-1)*duration[id];id=(id+1)%countScenes;phase=anim/duration[id];
-            }
+            }else if(id<countScenes)advanceDeepSpace(id,phase,anim);
             cam=pose(id,phase);
         }
         wheel=0;
@@ -247,12 +245,13 @@ void play(HWND hwnd,HDC dc,Renderer& r,Options opt){
         }
         history+=n;
         double ev=opt.ev-std::log2(double(history));
+        double cinematic=id==3?1.-blend:id==2?blend:0.;
         if(still){
-            r.finish(ev);
+            r.finish(ev,0,0,cinematic);
             r.save(fs::path("captures")/(shotName(id)+std::to_string(GetTickCount64())+".png"));
             panel.savedUntil=GetTickCount64()+1800;
         }
-        r.finish(ev,w,h);
+        r.finish(ev,w,h,cinematic);
         if(gui::Overlay::enabled){
             POINT pointer;GetCursorPos(&pointer);ScreenToClient(hwnd,&pointer);
             panel.draw(r,w,h,dpi,pointer,panelView(opt,id,phase,manual,paused));

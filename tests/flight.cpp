@@ -3,6 +3,55 @@
 #include <iostream>
 
 int main(){
+    // The film must loop without a position, orientation, zoom or velocity cut.
+    assert(loopsScene(3) && overlapAfter(3)==0.);
+    int scene=3;
+    double phase=.999,clock=phase*duration[3];
+    for(int i=0;i<20000;i++){
+        double dt=.075*16.; // accelerated playback at the frame-time cap
+        phase+=dt/duration[scene];clock+=dt;
+        double flowingClock=clock;
+        advanceDeepSpace(scene,phase,clock);
+        assert(scene==3 && phase>=0. && phase<1. && clock==flowingClock);
+    }
+    assert(clock>24000.);
+    scene=2;phase=1.;clock=duration[2];
+    advanceDeepSpace(scene,phase,clock);
+    assert(scene==3 && clock==overlapAfter(2) && phase==clock/duration[3]);
+    scene=4;phase=1.;clock=duration[4];
+    advanceDeepSpace(scene,phase,clock);
+    assert(scene==0 && clock==overlapAfter(4));
+    Camera holeStart=flight(3,0.),holeEnd=flight(3,1.);
+    assert((holeStart.pos-holeEnd.pos).length()<1e-12);
+    assert((holeStart.front-holeEnd.front).length()<1e-12);
+    assert((holeStart.up-holeEnd.up).length()<1e-12);
+    assert(std::abs(holeStart.lens-holeEnd.lens)<1e-12);
+    double eps=1e-5;
+    Camera before=flight(3,1.-eps),after=flight(3,eps);
+    assert(((holeEnd.pos-before.pos)-(after.pos-holeStart.pos)).length()<1e-6);
+    assert(((holeEnd.front-before.front)-(after.front-holeStart.front)).length()<1e-7);
+    assert(std::abs((holeEnd.lens-before.lens)-(after.lens-holeStart.lens))<1e-7);
+    Camera lastHole=holeStart;
+    double nearHole=1e9,farHole=0.,minLens=1e9,maxLens=0.;
+    for(int i=1;i<=14400;i++){
+        Camera c=flight(3,double(i)/14400.);
+        assert(c.pos.y>1. && c.pos.length()>9.);
+        assert(c.front.dot(lastHole.front)>.99999);
+        assert((c.pos-lastHole.pos).length()<.04);
+        assert(std::abs(c.front.dot(c.up))<1e-12);
+        assert(std::abs(c.right.length()-1.)<1e-12);
+        nearHole=std::min(nearHole,c.pos.length());farHole=std::max(farHole,c.pos.length());
+        minLens=std::min(minLens,c.lens);maxLens=std::max(maxLens,c.lens);
+        lastHole=c;
+    }
+    assert(farHole/nearHole>2.5 && maxLens/minLens>1.35);
+    assert(nearHole<12.5); // retain the new macro approaches
+    // Multiple laps, including fractional phases, retain the same framing.
+    for(double p:{0.,.137,.5,.999}){
+        Camera a=flight(3,p),b=flight(3,p+1000.);
+        assert((a.pos-b.pos).length()<1e-9);
+        assert((a.front-b.front).length()<1e-10);
+    }
     Camera end=flight(0,1.),start=flight(1,0.);
     assert((end.pos-start.pos).length()<1e-12);
     assert((end.front-start.front).length()<1e-12);

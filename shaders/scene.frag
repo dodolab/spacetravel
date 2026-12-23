@@ -21,7 +21,7 @@ void main(){
             if(reveal<1.)c+=sky(d)*(.014*(1.-reveal));
             if(reveal>0.)c+=reveal*volume(d,path,diskPath,T);
         }
-    }else if(scene==3)c=lensScene(d);
+    }else if(scene==3)c=lensScene(d,path.x);
     else c=driftScene(d,path.x);
     color=vec4(clamp(c,0.,300.),T);
 }
